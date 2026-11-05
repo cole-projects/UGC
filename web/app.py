@@ -5,6 +5,7 @@ Opens automatically at http://localhost:8000
 """
 import asyncio
 import json
+import os
 import shutil
 import webbrowser
 from pathlib import Path
@@ -50,7 +51,9 @@ async def job_page(job_id: str):
 @app.post("/api/jobs")
 async def create_job(request: Request):
     data = await request.json()
-    job_id = jobs.new_job()
+    default_creator = "Ran" if os.environ.get("RAILWAY_ENVIRONMENT") else "Cole"
+    created_by = jobs.creator_name("new", {"created_by": data.get("created_by") or default_creator})
+    job_id = jobs.new_job(created_by)
 
     from web.runner import JobRunner
     runner = JobRunner(job_id)
@@ -61,7 +64,7 @@ async def create_job(request: Request):
         "format": data.get("format", "home_project"),
         "person": data["person"],
         "idea": data["idea"],
-        "created_by": (data.get("created_by") or "Cole").strip() or "Cole",
+        "created_by": created_by,
     })
 
     return {"job_id": job_id}
@@ -247,15 +250,38 @@ async def reset_stage(job_id: str, request: Request):
     stage = data.get("stage")
     if not stage:
         raise HTTPException(400, "stage required")
-    jobs.mark(job_id, stage, "pending")
-    # Also reset all downstream stages
-    downstream = {"source_photo": ["ninjachat","chat","assemble","post"],
-                  "ninjachat": ["chat","assemble","post"],
-                  "chat": ["assemble","post"],
-                  "assemble": ["post"]}
-    for s in downstream.get(stage, []):
-        jobs.mark(job_id, s, "pending")
+    jobs.reset_from(job_id, stage)
     return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/back")
+async def go_back(job_id: str, request: Request):
+    """Reopen the previous funnel step and restart the job from there."""
+    data = await request.json()
+    from_stage = data.get("from") or ""
+    target = {
+        "photo": "scripts",
+        "ninjachat": "source_photo",
+        "script_review": "ninjachat",
+        "chat": "chat",
+        "assembly": "chat",
+        "complete": "chat",
+    }.get(from_stage)
+    if not target:
+        return {"ok": True, "home": True}
+
+    jobs.reset_from(job_id, target)
+    runner = _get_runner(job_id)
+    if runner:
+        runner.send_response({"action": "back"})
+
+    meta = jobs.load_job_meta(job_id)
+    brief = meta.get("brief", {})
+    from web.runner import JobRunner
+    new_runner = JobRunner(job_id)
+    _runners[job_id] = new_runner
+    new_runner.start(asyncio.get_event_loop(), brief)
+    return {"ok": True, "reopened": target}
 
 
 @app.post("/api/jobs/{job_id}/resume")
@@ -294,21 +320,18 @@ async def delete_job(job_id: str):
 
 @app.get("/api/jobs")
 async def list_jobs():
-    jobs_dir = jobs.JOBS_DIR
     chronological = []
-    if jobs_dir.exists():
-        for d in sorted(jobs_dir.iterdir()):
-            if d.is_dir() and (d / "meta.json").exists():
-                import json as j
-                meta = j.loads((d / "meta.json").read_text())
-                brief = meta.get("brief", {})
-                chronological.append({
-                    "job_id": d.name,
-                    "idea": brief.get("idea", ""),
-                    "person": brief.get("person", ""),
-                    "created_by": jobs.creator_name(d.name, brief),
-                    "has_video": (d / "post" / "final.mp4").exists(),
-                })
+    for d in jobs.iter_job_dirs():
+        import json as j
+        meta = j.loads((d / "meta.json").read_text())
+        brief = meta.get("brief", {})
+        chronological.append({
+            "job_id": d.name,
+            "idea": brief.get("idea", ""),
+            "person": brief.get("person", ""),
+            "created_by": jobs.creator_name(d.name, brief),
+            "has_video": (d / "post" / "final.mp4").exists(),
+        })
     counts = {}
     for item in chronological:
         name = item["created_by"]

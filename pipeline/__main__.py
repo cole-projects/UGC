@@ -26,7 +26,7 @@ def new(
     photo_path: Optional[Path] = typer.Option(None, help="Use this image as source photo (skip Pinterest search)"),
 ):
     """Create a new video job from a brief."""
-    job_id = jobs.new_job()
+    job_id = jobs.new_job("Cole")
     job_d = jobs.job_dir(job_id)
     print(f"\nJob ID: {job_id}")
     print(f"Job folder: {job_d}\n")

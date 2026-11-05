@@ -11,23 +11,28 @@ LOCAL_JOBS = ROOT / "jobs"
 REMOTE = "https://ugc-production-8bad.up.railway.app"
 
 
+def _dest_for(job: dict) -> Path:
+    from pipeline.jobs import creator_folder, creator_name
+    who = creator_name(job["job_id"], {"created_by": job.get("created_by")})
+    return LOCAL_JOBS / creator_folder(who) / job["job_id"]
+
+
 def pull() -> dict:
     LOCAL_JOBS.mkdir(exist_ok=True)
     remote_jobs = json.loads(urlopen(f"{REMOTE}/api/jobs", timeout=30).read())
     pulled, skipped = [], []
     for job in remote_jobs:
-        job_id = job["job_id"]
-        dest = LOCAL_JOBS / job_id
+        dest = _dest_for(job)
         video = dest / "post" / "final.mp4"
         if video.exists() and video.stat().st_size > 10000:
-            skipped.append(job_id)
+            skipped.append(job["job_id"])
             continue
         dest.mkdir(parents=True, exist_ok=True)
         (dest / "post").mkdir(exist_ok=True)
-        raw = urlopen(f"{REMOTE}/api/jobs/{job_id}/export", timeout=180).read()
+        raw = urlopen(f"{REMOTE}/api/jobs/{job['job_id']}/export", timeout=180).read()
         with zipfile.ZipFile(BytesIO(raw)) as zf:
             zf.extractall(dest)
-        pulled.append(job_id)
+        pulled.append(job["job_id"])
 
     _merge_status(remote_jobs)
     return {"pulled": pulled, "skipped": skipped, "remote": [j["job_id"] for j in remote_jobs]}

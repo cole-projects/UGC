@@ -13,6 +13,10 @@ from queue import Queue, Empty
 ROOT = Path(__file__).parent.parent
 
 
+class BackRequested(Exception):
+    """Raised when the user goes back to an earlier step."""
+
+
 class JobRunner:
     def __init__(self, job_id: str):
         self.job_id = job_id
@@ -50,9 +54,12 @@ class JobRunner:
     def wait_for_response(self, timeout: float = 3600.0) -> dict:
         """Block the pipeline thread until browser sends a response."""
         try:
-            return self._response.get(timeout=timeout)
+            data = self._response.get(timeout=timeout)
         except Empty:
             raise TimeoutError("Timed out waiting for user response")
+        if data.get("action") == "back":
+            raise BackRequested()
+        return data
 
     def done(self):
         """Signal SSE stream to close."""
@@ -72,6 +79,8 @@ class JobRunner:
     def _run(self, brief: dict):
         try:
             self._pipeline(brief)
+        except BackRequested:
+            pass
         except Exception as e:
             self.emit("error", "pipeline", "error", {"message": str(e), "trace": traceback.format_exc()})
         finally:
@@ -92,23 +101,33 @@ class JobRunner:
             meta = jobs.load_job_meta(job_id)
             chosen = meta.get("script")
             if not chosen:
-                # Meta missing script -- re-run drafting
                 jobs.mark(job_id, "scripts", "pending")
-                self.emit("stage_update", "scripts", "running")
-                scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
-                jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "scripts": scripts})
-                self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
-                response = self.wait_for_response()
-                chosen = scripts[int(response["choice"])]
+                existing = meta.get("scripts")
+                if existing:
+                    self.emit("stage_update", "scripts", "waiting", {"scripts": existing})
+                    response = self.wait_for_response()
+                    chosen = existing[int(response["choice"])]
+                else:
+                    self.emit("stage_update", "scripts", "running")
+                    scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
+                    jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "scripts": scripts})
+                    self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
+                    response = self.wait_for_response()
+                    chosen = scripts[int(response["choice"])]
                 jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": chosen})
                 jobs.mark(job_id, "scripts", "done")
             self.emit("stage_update", "scripts", "done", {"chosen": chosen})
         else:
-            self.emit("stage_update", "scripts", "running")
-            scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
-            jobs.save_job_meta(job_id, {"brief": brief, "scripts": scripts})
-
-            self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
+            meta = jobs.load_job_meta(job_id)
+            existing = meta.get("scripts")
+            if existing:
+                scripts = existing
+                self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
+            else:
+                self.emit("stage_update", "scripts", "running")
+                scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
+                jobs.save_job_meta(job_id, {**meta, "brief": brief, "scripts": scripts})
+                self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
             response = self.wait_for_response()
             chosen = scripts[int(response["choice"])]
 
@@ -118,7 +137,7 @@ class JobRunner:
                 response = self.wait_for_response()
                 chosen = scripts[int(response["choice"])]
 
-            jobs.save_job_meta(job_id, {"brief": brief, "scripts": scripts, "script": chosen})
+            jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "brief": brief, "scripts": scripts, "script": chosen})
             jobs.mark(job_id, "scripts", "done")
             self.emit("stage_update", "scripts", "done", {"chosen": chosen})
 
@@ -130,7 +149,11 @@ class JobRunner:
         else:
             self.emit("stage_update", "photo", "running")
             src = job_d / "source.jpg"
-            if not src.exists():
+            meta = jobs.load_job_meta(job_id)
+            reopen_photo = meta.pop("reopen_stage", None) == "source_photo"
+            if reopen_photo:
+                jobs.save_job_meta(job_id, meta)
+            if (not src.exists()) or reopen_photo:
                 candidates = photo.search_pinterest(
                     chosen.get("pinterest_searches", []),
                     chosen.get("photo_description", ""),

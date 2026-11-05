@@ -138,6 +138,13 @@
   .creator-badge { font-size: 11px; padding: 3px 8px; border-radius: 4px; font-weight: 600; }
   .creator-cole { background: #052e16; color: #4ade80; }
   .creator-ran { background: #2e1065; color: #c4b5fd; }
+  .creator-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .creator-box { background: #0a0a0a; border: 2px solid #333; border-radius: 16px; padding: 48px 20px; text-align: center; cursor: pointer; transition: all 0.2s; }
+  .creator-box:hover { transform: translateY(-2px); }
+  .creator-box.cole-box:hover { border-color: #4ade80; background: #052e16; }
+  .creator-box.ran-box:hover { border-color: #c4b5fd; background: #2e1065; }
+  .creator-box .who { font-size: 32px; font-weight: 700; }
+  .creator-box .hint { margin-top: 8px; color: #888; font-size: 14px; }
   .filter-row { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
   .filter-btn { background: #1a1a1a; color: #888; border: 1px solid #333; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 12px; }
   .filter-btn.active { background: #1e1b4b; color: #c4b5fd; border-color: #6366f1; }
@@ -183,7 +190,7 @@
     </div>
 
     <div style="margin-top: 32px; border-top: 1px solid #222; padding-top: 20px;">
-      <button class="btn btn-secondary" style="width:100%;" onclick="goHome()">+ New Video</button>
+      <button class="btn btn-secondary" style="width:100%;" onclick="renderCreatorPick()">+ New Video</button>
     </div>
   </div>
 
@@ -201,6 +208,7 @@ let currentStage = null;
 let selectedScript = null;
 let selectedPhoto = null;
 let uploadedImages = {};
+let currentUiStage = null;
 
 // ─── Routing ───────────────────────────────────────────────────────────────
 function init() {
@@ -240,45 +248,7 @@ async function renderHome() {
     </div>
 
     <div class="card">
-      <h2>New Video</h2>
-      <div class="field">
-        <label>Format</label>
-        <select id="f-format" onchange="toggleCustomFormat()">
-          <option value="home_project">Home project gone wrong</option>
-          <option value="crashed_car">Son crashed dad's car</option>
-          <option value="fake_tattoo">Fake tattoo</option>
-          <option value="hair_change">Fake hair change</option>
-          <option value="fat_pet">Fat pet</option>
-          <option value="wrecked_car">Wrecked / towed car</option>
-          <option value="fake_flex">Fake big purchase</option>
-          <option value="new_phone">Fake new phone</option>
-          <option value="fake_girlfriend">Fake girlfriend / boyfriend</option>
-          <option value="broken_phone">Fake broken phone</option>
-          <option value="other">Other</option>
-        </select>
-      </div>
-      <div class="field" id="custom-format-field" style="display:none">
-        <label>Describe the format</label>
-        <input id="f-format-custom" type="text" placeholder="e.g. fake vacation photos, wrong order, surprise gone wrong" />
-      </div>
-      <div class="field">
-        <label>Who is making this video?</label>
-        <select id="f-creator">
-          <option value="Cole">Cole</option>
-          <option value="Ran">Ran</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Who is being pranked?</label>
-        <input id="f-person" type="text" placeholder="e.g. dad, mom, grandpa" />
-      </div>
-      <div class="field">
-        <label>The idea</label>
-        <textarea id="f-idea" placeholder="e.g. pool is way smaller than he paid for"></textarea>
-      </div>
-      <button class="btn btn-primary btn-lg" onclick="startJob()">
-        🚀 Generate Scripts
-      </button>
+      <button class="btn btn-primary btn-lg" onclick="renderCreatorPick()">+ New Video</button>
       <button class="btn btn-secondary" style="margin-left:12px;" onclick="pullRemoteJobs()">
         Pull videos from Railway
       </button>
@@ -309,9 +279,81 @@ async function renderHome() {
       </div>
     </div>` : ''}
   `;
-  const creator = localStorage.getItem('creator') || (location.hostname.includes('railway.app') ? 'Ran' : 'Cole');
-  const creatorEl = document.getElementById('f-creator');
-  if (creatorEl) creatorEl.value = creator;
+}
+
+function renderCreatorPick() {
+  currentUiStage = 'brief';
+  if (eventSource) { eventSource.close(); eventSource = null; }
+  jobId = null;
+  history.pushState({}, '', '/');
+  resetSidebar();
+  setStageActive('brief');
+  document.getElementById('main').innerHTML = `
+    <div class="home-header">
+      <h1>Who is making this video?</h1>
+      <p>Pick one. Cole's videos go in jobs/cole. Everything else goes in jobs/ran.</p>
+    </div>
+    <div class="creator-pick">
+      <div class="creator-box cole-box" onclick="pickCreator('Cole')">
+        <div class="who">Cole</div>
+        <div class="hint">Your videos</div>
+      </div>
+      <div class="creator-box ran-box" onclick="pickCreator('Ran')">
+        <div class="who">Ran</div>
+        <div class="hint">His videos</div>
+      </div>
+    </div>
+  `;
+}
+
+function pickCreator(who) {
+  localStorage.setItem('creator', who);
+  renderBriefForm(who);
+}
+
+function renderBriefForm(who) {
+  setStageActive('brief');
+  document.getElementById('main').innerHTML = `
+    <div class="home-header">
+      <h1>New Video</h1>
+      <p>Making this as <strong>${who}</strong>.</p>
+    </div>
+    <div class="card">
+      <input type="hidden" id="f-creator" value="${who}">
+      <div class="field">
+        <label>Format</label>
+        <select id="f-format" onchange="toggleCustomFormat()">
+          <option value="home_project">Home project gone wrong</option>
+          <option value="crashed_car">Son crashed dad's car</option>
+          <option value="fake_tattoo">Fake tattoo</option>
+          <option value="hair_change">Fake hair change</option>
+          <option value="fat_pet">Fat pet</option>
+          <option value="wrecked_car">Wrecked / towed car</option>
+          <option value="fake_flex">Fake big purchase</option>
+          <option value="new_phone">Fake new phone</option>
+          <option value="fake_girlfriend">Fake girlfriend / boyfriend</option>
+          <option value="broken_phone">Fake broken phone</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div class="field" id="custom-format-field" style="display:none">
+        <label>Describe the format</label>
+        <input id="f-format-custom" type="text" placeholder="e.g. fake vacation photos, wrong order, surprise gone wrong" />
+      </div>
+      <div class="field">
+        <label>Who is being pranked?</label>
+        <input id="f-person" type="text" placeholder="e.g. dad, mom, grandpa" />
+      </div>
+      <div class="field">
+        <label>The idea</label>
+        <textarea id="f-idea" placeholder="e.g. pool is way smaller than he paid for"></textarea>
+      </div>
+      <button class="btn btn-primary btn-lg" onclick="startJob()">
+        🚀 Generate Scripts
+      </button>
+      <button class="btn btn-secondary" style="margin-left:12px;" onclick="renderCreatorPick()">Change Cole / Ran</button>
+    </div>
+  `;
 }
 
 function filterJobs(who, btn) {
@@ -410,6 +452,9 @@ function connectToJob(id) {
 function handleEvent(event) {
   const { type, stage, status, data } = event;
   console.log('Event:', event);
+  if (status === 'waiting' || status === 'waiting_upload' || (stage === 'complete' && status === 'done')) {
+    currentUiStage = stage;
+  }
 
   if (type === 'error') {
     renderError(data.message);
@@ -443,6 +488,7 @@ function handleEvent(event) {
   if (stage === 'photo' && status === 'waiting_upload') {
     const msg = data.message || 'Drop your source photo here.';
     document.getElementById('main').innerHTML = `
+      ${backBar()}
       <div class="section-header"><h2>Upload Source Photo</h2></div>
       <div class="description-box">${msg}<br><br>Job folder: <code>jobs/${jobId}/source.jpg</code></div>
       <div class="upload-zone" style="margin-bottom:20px" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleSourceDrop(event)">
@@ -503,6 +549,26 @@ async function respond(data) {
 }
 
 // ─── Renders ──────────────────────────────────────────────────────────────
+function backBar() {
+  return `<button class="btn btn-secondary" style="margin-bottom:16px;" onclick="goBack()">← Back</button>`;
+}
+
+async function goBack() {
+  if (!jobId || currentUiStage === 'scripts' || currentUiStage === 'brief') {
+    goHome();
+    return;
+  }
+  renderRunning('⏪', 'Going back to the previous step...', 'resume');
+  const res = await fetch(`/api/jobs/${jobId}/back`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: currentUiStage }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.home) { goHome(); return; }
+  connectToJob(jobId);
+}
+
 function renderRunning(icon, message, stage) {
   document.getElementById('main').innerHTML = `
     <div class="running-state">
@@ -533,6 +599,7 @@ function renderScriptPicker(scripts) {
   `).join('');
 
   document.getElementById('main').innerHTML = `
+    ${backBar()}
     <div class="section-header">
       <h2>Pick a Script</h2>
       <p>Claude drafted 3 options. Click one to select, then confirm.</p>
@@ -570,6 +637,7 @@ function renderPhotoPicker(candidates, description) {
   `).join('');
 
   document.getElementById('main').innerHTML = `
+    ${backBar()}
     <div class="section-header">
       <h2>Pick a Source Photo</h2>
       <p>${description || 'Choose the best photo to edit in NinjaChat.'}</p>
@@ -683,6 +751,7 @@ function renderNinjaChat(data) {
   `).join('');
 
   document.getElementById('main').innerHTML = `
+    ${backBar()}
     <div class="section-header">
       <h2>NinjaChat Step</h2>
       <p>Edit your photo on iPhone using NinjaChat, save the results, then upload them here.</p>
@@ -832,6 +901,7 @@ function textToMessages(text, originals) {
 function renderScriptReview(data) {
   scriptMsgs = JSON.parse(JSON.stringify(data.messages || []));
   document.getElementById('main').innerHTML = `
+    ${backBar()}
     <div class="section-header">
       <h2>Review Script</h2>
       <p>${data.source_is_photo1
@@ -887,7 +957,9 @@ function renderComplete(data) {
     `;
   }).join('');
 
+  currentUiStage = 'complete';
   document.getElementById('main').innerHTML = `
+    ${backBar()}
     <div class="complete-header">
       <div class="complete-icon">🎉</div>
       <h2>Video Ready!</h2>
