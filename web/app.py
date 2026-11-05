@@ -13,6 +13,10 @@ from typing import AsyncGenerator
 from fastapi import FastAPI, UploadFile, File, Form, Request, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.formparsers import MultiPartParser
+
+# Screen recordings and iPhone photos are larger than Starlette's 1MB default.
+MultiPartParser.max_part_size = 200 * 1024 * 1024
 
 import sys
 ROOT = Path(__file__).parent.parent
@@ -188,7 +192,7 @@ async def job_state(job_id: str):
 
     meta = j.loads(meta_path.read_text())
     status_data = {}
-    status_file = ROOT / "jobs" / "status.json"
+    status_file = jobs.STATUS_FILE
     if status_file.exists():
         all_status = j.loads(status_file.read_text())
         status_data = all_status.get(job_id, {})
@@ -247,7 +251,7 @@ async def delete_job(job_id: str):
     job_d = jobs.job_dir(job_id)
     if job_d.exists():
         sh.rmtree(job_d)
-    status_file = ROOT / "jobs" / "status.json"
+    status_file = jobs.STATUS_FILE
     if status_file.exists():
         data = j.loads(status_file.read_text())
         data.pop(job_id, None)
@@ -257,7 +261,7 @@ async def delete_job(job_id: str):
 
 @app.get("/api/jobs")
 async def list_jobs():
-    jobs_dir = ROOT / "jobs"
+    jobs_dir = jobs.JOBS_DIR
     result = []
     if jobs_dir.exists():
         for d in sorted(jobs_dir.iterdir(), reverse=True):

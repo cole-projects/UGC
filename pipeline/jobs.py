@@ -1,9 +1,17 @@
 import json
+import os
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-JOBS_DIR = ROOT / "jobs"
+
+
+def data_dir() -> Path:
+    """Persistent disk on Railway (`/data`), otherwise the repo root."""
+    return Path(os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or os.environ.get("DATA_DIR") or ROOT)
+
+
+JOBS_DIR = data_dir() / "jobs"
 STATUS_FILE = JOBS_DIR / "status.json"
 
 STAGES = ["scripts", "source_photo", "ninjachat", "chat", "assemble", "post"]
@@ -60,5 +68,5 @@ def _update_status(job_id: str, stages: dict):
 
 
 def _save_status(data: dict):
-    JOBS_DIR.mkdir(exist_ok=True)
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
     STATUS_FILE.write_text(json.dumps(data, indent=2))
