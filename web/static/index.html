@@ -14,7 +14,7 @@
   .main { flex: 1; padding: 32px; overflow-y: auto; max-width: 900px; }
 
   /* Logo */
-  .logo { font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 32px; display: flex; align-items: center; gap: 10px; }
+  .logo { font-size: 18px; font-weight: 700; color: #fff; margin-bottom: 32px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
   .logo span { background: linear-gradient(135deg, #6366f1, #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 
   /* Stage list */
@@ -154,6 +154,7 @@
   .mt-24 { margin-top: 24px; }
   .flex { display: flex; }
   .gap-12 { gap: 12px; }
+  .sidebar-actions { margin-top: 32px; border-top: 1px solid #222; padding-top: 20px; display: flex; flex-direction: column; gap: 8px; }
   .description-box { background: #111; border: 1px solid #222; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; font-size: 13px; color: #9ca3af; line-height: 1.6; }
 </style>
 </head>
@@ -161,7 +162,7 @@
 <div class="app">
   <!-- Sidebar -->
   <div class="sidebar">
-    <div class="logo">🎬 <span>Video Creator</span></div>
+    <div class="logo" onclick="goHome()" title="All videos">🎬 <span>Video Creator</span></div>
     <div class="stages" id="stages">
       <div class="stage-item" data-stage="brief">
         <div class="stage-icon">📝</div> Brief
@@ -189,7 +190,8 @@
       </div>
     </div>
 
-    <div style="margin-top: 32px; border-top: 1px solid #222; padding-top: 20px;">
+    <div class="sidebar-actions">
+      <button class="btn btn-secondary" style="width:100%;" onclick="goHome()">← All videos</button>
       <button class="btn btn-secondary" style="width:100%;" onclick="renderCreatorPick()">+ New Video</button>
     </div>
   </div>
@@ -215,9 +217,7 @@ function init() {
   const path = window.location.pathname;
   const match = path.match(/\/jobs\/(\d+)/);
   if (match) {
-    jobId = match[1];
-    connectToJob(jobId);
-    setStageActive('scripts');
+    openJob(match[1]);
   } else {
     renderHome();
   }
@@ -537,8 +537,15 @@ async function respond(data) {
 }
 
 // ─── Renders ──────────────────────────────────────────────────────────────
+function homeBar() {
+  return `<button class="btn btn-secondary" style="margin-bottom:16px;" onclick="goHome()">← All videos</button>`;
+}
+
 function backBar() {
-  return `<button class="btn btn-secondary" style="margin-bottom:16px;" onclick="goBack()">← Back</button>`;
+  return `<div class="flex gap-12" style="margin-bottom:16px;">
+    <button class="btn btn-secondary" onclick="goBack()">← Back</button>
+    <button class="btn btn-secondary" onclick="goHome()">← All videos</button>
+  </div>`;
 }
 
 async function goBack() {
@@ -559,6 +566,7 @@ async function goBack() {
 
 function renderRunning(icon, message, stage) {
   document.getElementById('main').innerHTML = `
+    ${homeBar()}
     <div class="running-state">
       <div class="spinner"></div>
       <p>${icon} ${message}</p>
@@ -976,7 +984,7 @@ function renderError(message) {
     <div class="card" style="border-color: #7f1d1d;">
       <h2 style="color: #f87171;">Something went wrong</h2>
       <div class="description-box" style="margin-top: 12px; color: #f87171;">${message}</div>
-      <button class="btn btn-secondary mt-16" onclick="goHome()">Start Over</button>
+      <button class="btn btn-secondary mt-16" onclick="goHome()">← All videos</button>
     </div>
   `;
 }
