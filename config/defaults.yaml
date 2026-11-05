@@ -1,0 +1,41 @@
+video:
+  width: 1080
+  height: 1920
+  fps: 30
+  codec: libx264
+  pixel_format: yuv420p
+  audio_codec: aac
+
+segments:
+  hook_duration: 4.0       # seconds
+  app_demo_duration: 5.0   # seconds
+  before_after_cut: 1.0    # seconds per image in hook
+
+chat:
+  playback_speed: 1.8      # seconds per message (default)
+  chat_margin: 40          # px each side
+  mode: light
+
+hook_text:
+  font_size: 64
+  font_color: white
+  outline_color: black
+  outline_width: 6
+
+sfx:
+  peak_db: -6
+  pop_db: -12
+  transition_whoosh: whoosh.mp3
+  message_pop: pop.mp3
+  vine_boom: vine_boom.mp3
+  record_scratch: record_scratch.mp3
+  dramatic_dun: dramatic_dun.mp3
+  crowd_gasp: crowd_gasp.mp3
+  sad_violin: sad_violin.mp3
+  laugh_track: laugh_track.mp3
+
+target:
+  min_duration: 30
+  max_duration: 60
+  warn_below: 30
+  warn_above: 60

@@ -1,0 +1,7 @@
+jobs/
+.env
+.browser_profile/
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store

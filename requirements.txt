@@ -1,0 +1,11 @@
+anthropic>=0.30.0
+playwright>=1.44.0
+typer>=0.12.0
+python-dotenv>=1.0.0
+pyyaml>=6.0.1
+requests>=2.31.0
+Pillow>=10.0.0
+pilmoji>=2.0.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9

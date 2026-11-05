@@ -1,0 +1,37 @@
+formats:
+  home_project:
+    description: Home project gone wrong (pool, painter, windows, etc.)
+    default: true
+
+  crashed_car:
+    description: Son texts dad that he crashed dad's car; NinjaChat makes it look damaged
+
+  new_phone:
+    description: Fake new phone purchase
+
+  fake_tattoo:
+    description: Fake tattoo reveal
+
+  hair_change:
+    description: Fake dramatic hair change
+
+  fat_pet:
+    description: Pet looks dramatically different
+
+  wrecked_car:
+    description: Car looks wrecked or towed
+
+  gaming_hype:
+    description: Gaming hype (GTA 6 / Lucia themed)
+
+  fake_girlfriend:
+    description: Fake girlfriend or boyfriend reveal
+
+  broken_phone:
+    description: Fake broken phone
+
+  fake_flex:
+    description: Fake big purchase flex
+
+  other:
+    description: Custom format. The brief describes it in plain language.
