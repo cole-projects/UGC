@@ -249,9 +249,6 @@ async function renderHome() {
 
     <div class="card">
       <button class="btn btn-primary btn-lg" onclick="renderCreatorPick()">+ New Video</button>
-      <button class="btn btn-secondary" style="margin-left:12px;" onclick="pullRemoteJobs()">
-        Pull videos from Railway
-      </button>
     </div>
 
     ${jobs.length > 0 ? `
@@ -367,15 +364,6 @@ function filterJobs(who, btn) {
 function toggleCustomFormat() {
   const isOther = document.getElementById('f-format').value === 'other';
   document.getElementById('custom-format-field').style.display = isOther ? 'block' : 'none';
-}
-
-async function pullRemoteJobs() {
-  const res = await fetch('/api/sync-remote', { method: 'POST' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) { alert('Could not pull Railway jobs.'); return; }
-  const pulled = (data.pulled || []).length;
-  alert(pulled ? `Copied ${pulled} job(s) into jobs/.` : 'Local jobs/ is already up to date.');
-  renderHome();
 }
 
 async function startJob() {

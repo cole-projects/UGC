@@ -14,5 +14,3 @@ To copy them into this repo's `jobs/` folder:
 ```bash
 python3 pull_jobs.py
 ```
-
-Or click **Pull videos from Railway** on the local home page.
