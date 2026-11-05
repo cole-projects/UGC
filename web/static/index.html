@@ -135,6 +135,12 @@
   .job-item .job-meta { font-size: 12px; color: #666; }
   .done-badge { background: #052e16; color: #4ade80; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
   .active-badge { background: #1e1b4b; color: #818cf8; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
+  .creator-badge { font-size: 11px; padding: 3px 8px; border-radius: 4px; font-weight: 600; }
+  .creator-cole { background: #052e16; color: #4ade80; }
+  .creator-ran { background: #2e1065; color: #c4b5fd; }
+  .filter-row { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .filter-btn { background: #1a1a1a; color: #888; border: 1px solid #333; border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 12px; }
+  .filter-btn.active { background: #1e1b4b; color: #c4b5fd; border-color: #6366f1; }
 
   /* Util */
   .mt-16 { margin-top: 16px; }
@@ -256,6 +262,13 @@ async function renderHome() {
         <input id="f-format-custom" type="text" placeholder="e.g. fake vacation photos, wrong order, surprise gone wrong" />
       </div>
       <div class="field">
+        <label>Who is making this video?</label>
+        <select id="f-creator">
+          <option value="Cole">Cole</option>
+          <option value="Ran">Ran</option>
+        </select>
+      </div>
+      <div class="field">
         <label>Who is being pranked?</label>
         <input id="f-person" type="text" placeholder="e.g. dad, mom, grandpa" />
       </div>
@@ -266,19 +279,28 @@ async function renderHome() {
       <button class="btn btn-primary btn-lg" onclick="startJob()">
         🚀 Generate Scripts
       </button>
+      <button class="btn btn-secondary" style="margin-left:12px;" onclick="pullRemoteJobs()">
+        Pull videos from Railway
+      </button>
     </div>
 
     ${jobs.length > 0 ? `
     <div class="card">
       <h2>Recent Jobs</h2>
+      <div class="filter-row">
+        <button class="filter-btn active" onclick="filterJobs('all', this)">All</button>
+        <button class="filter-btn" onclick="filterJobs('Cole', this)">Cole</button>
+        <button class="filter-btn" onclick="filterJobs('Ran', this)">Ran</button>
+      </div>
       <div class="job-list">
-        ${jobs.slice(0, 8).map(j => `
-          <div class="job-item" onclick="openJob('${j.job_id}')">
+        ${jobs.map(j => `
+          <div class="job-item" data-creator="${j.created_by || 'Cole'}" onclick="openJob('${j.job_id}')">
             <div style="flex:1;min-width:0;">
               <div class="job-idea">${j.idea || 'No idea set'}</div>
-              <div class="job-meta">Person: ${j.person || '—'} · ID: ${j.job_id}</div>
+              <div class="job-meta">Pranked: ${j.person || '—'} · ID: ${j.job_id}</div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+              <span class="creator-badge ${j.created_by === 'Ran' ? 'creator-ran' : 'creator-cole'}">${j.created_by || 'Cole'} #${j.creator_number || 1}</span>
               ${j.has_video ? '<span class="done-badge">✓ Done</span>' : '<span class="active-badge">In progress</span>'}
               <button onclick="event.stopPropagation();deleteJob('${j.job_id}')" style="background:#3f1515;color:#f87171;border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px;">Delete</button>
             </div>
@@ -287,6 +309,17 @@ async function renderHome() {
       </div>
     </div>` : ''}
   `;
+  const creator = localStorage.getItem('creator') || (location.hostname.includes('railway.app') ? 'Ran' : 'Cole');
+  const creatorEl = document.getElementById('f-creator');
+  if (creatorEl) creatorEl.value = creator;
+}
+
+function filterJobs(who, btn) {
+  document.querySelectorAll('.filter-btn').forEach(el => el.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.job-item').forEach(el => {
+    el.style.display = (who === 'all' || el.dataset.creator === who) ? 'flex' : 'none';
+  });
 }
 
 function toggleCustomFormat() {
@@ -294,10 +327,21 @@ function toggleCustomFormat() {
   document.getElementById('custom-format-field').style.display = isOther ? 'block' : 'none';
 }
 
+async function pullRemoteJobs() {
+  const res = await fetch('/api/sync-remote', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { alert('Could not pull Railway jobs.'); return; }
+  const pulled = (data.pulled || []).length;
+  alert(pulled ? `Copied ${pulled} job(s) into jobs/.` : 'Local jobs/ is already up to date.');
+  renderHome();
+}
+
 async function startJob() {
   let format = document.getElementById('f-format').value;
+  const created_by = document.getElementById('f-creator').value;
   const person = document.getElementById('f-person').value.trim();
   const idea = document.getElementById('f-idea').value.trim();
+  localStorage.setItem('creator', created_by);
   if (format === 'other') {
     format = document.getElementById('f-format-custom').value.trim();
     if (!format) { alert('Describe the format.'); return; }
@@ -311,7 +355,7 @@ async function startJob() {
   const res = await fetch('/api/jobs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ format, person, idea }),
+    body: JSON.stringify({ format, person, idea, created_by }),
   });
   const { job_id } = await res.json();
   jobId = job_id;

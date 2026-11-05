@@ -87,14 +87,46 @@ def _build_hook(seg_dir: Path, source: Path, ai_images: list[Path], hook_text: s
     return out
 
 
+def _hook_font(font_size: int):
+    from PIL import ImageFont
+
+    root = Path(__file__).parent.parent
+    for font_path in [
+        root / "assets" / "fonts" / "Inter-Bold.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        Path("/Library/Fonts/Arial Bold.ttf"),
+        Path("/System/Library/Fonts/Helvetica.ttc"),
+    ]:
+        try:
+            return ImageFont.truetype(str(font_path), font_size)
+        except Exception:
+            continue
+    raise RuntimeError("No hook font found. Add assets/fonts/Inter-Bold.ttf")
+
+
+def _wrap_hook_lines(text: str, font, draw, max_width: int) -> list[str]:
+    words = (text or "").split()
+    if not words:
+        return [""]
+    lines, current = [], words[0]
+    for word in words[1:]:
+        trial = f"{current} {word}"
+        bbox = draw.textbbox((0, 0), trial, font=font)
+        if bbox[2] - bbox[0] <= max_width:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    lines.append(current)
+    return lines
+
+
 def _stamp_hook_text(src: Path, dest: Path, hook_text: str, defaults: dict, crop_position: str = "center"):
-    """Use Pillow + Pilmoji to render hook text (with emoji) onto a 1080x1920 frame."""
+    """Render hook text with a bundled bold font so Linux and macOS look the same."""
     from PIL import Image, ImageDraw, ImageFont
-    from pilmoji import Pilmoji
-    import textwrap
 
     img = Image.open(src).convert("RGB")
-    # Cover crop: scale to fill 1080x1920
     src_w, src_h = img.size
     scale = max(W / src_w, H / src_h)
     new_w, new_h = int(src_w * scale), int(src_h * scale)
@@ -102,67 +134,55 @@ def _stamp_hook_text(src: Path, dest: Path, hook_text: str, defaults: dict, crop
 
     left = (new_w - W) // 2
     if crop_position == "bottom":
-        top = new_h - H          # crop from bottom
+        top = new_h - H
     elif crop_position == "top":
         top = 0
     else:
-        top = (new_h - H) // 2   # center
-
+        top = (new_h - H) // 2
     top = max(0, min(top, new_h - H))
     img = img.crop((left, top, left + W, top + H))
 
     font_size = defaults["hook_text"]["font_size"]
     outline_w = defaults["hook_text"]["outline_width"]
-
-    font = None
-    for font_path in [
-        "/System/Library/Fonts/Helvetica.ttc",
-        "/Library/Fonts/Arial Bold.ttf",
-        "/System/Library/Fonts/HelveticaNeue.ttc",
-        "/System/Library/Fonts/SFNS.ttf",
-    ]:
-        try:
-            font = ImageFont.truetype(font_path, font_size)
-            break
-        except Exception:
-            continue
-    if font is None:
-        font = ImageFont.load_default()
-
-    wrapped = textwrap.fill(hook_text, width=22)
-    lines = wrapped.split("\n")
-    line_h = font_size + 14
-    total_h = line_h * len(lines)
-    y_start = int(H * 0.48) - total_h // 2
-
-    # Draw outline pass (no emoji needed for outline)
+    font = _hook_font(font_size)
     draw = ImageDraw.Draw(img)
-    for line in lines:
-        # Rough width estimate for centering
-        try:
-            bbox = draw.textbbox((0, 0), line, font=font)
-            text_w = bbox[2] - bbox[0]
-        except Exception:
-            text_w = len(line) * font_size * 0.6
-        x = int((W - text_w) // 2)
-        for dx in range(-outline_w, outline_w + 1, 2):
-            for dy in range(-outline_w, outline_w + 1, 2):
-                if dx != 0 or dy != 0:
-                    draw.text((x + dx, y_start + dy), line, font=font, fill="black")
-        y_start += line_h
+    max_width = W - 120
+    lines = _wrap_hook_lines(hook_text, font, draw, max_width)
+    line_h = font_size + 18
+    y = int(H * 0.48) - (line_h * len(lines)) // 2
 
-    # Draw white text with emoji support using Pilmoji
-    y_start = int(H * 0.48) - total_h // 2
-    with Pilmoji(img) as pilmoji:
+    def _draw_line(target, line, y_pos):
+        bbox = ImageDraw.Draw(target).textbbox((0, 0), line, font=font)
+        x = int((W - (bbox[2] - bbox[0])) // 2)
+        ImageDraw.Draw(target).text(
+            (x, y_pos),
+            line,
+            font=font,
+            fill="white",
+            stroke_width=outline_w,
+            stroke_fill="black",
+        )
+
+    try:
+        from pilmoji import Pilmoji
+        with Pilmoji(img) as pilmoji:
+            y_pos = y
+            for line in lines:
+                bbox = draw.textbbox((0, 0), line, font=font)
+                x = int((W - (bbox[2] - bbox[0])) // 2)
+                pilmoji.text(
+                    (x, y_pos),
+                    line,
+                    fill="white",
+                    font=font,
+                    stroke_width=outline_w,
+                    stroke_fill="black",
+                )
+                y_pos += line_h
+    except Exception:
         for line in lines:
-            try:
-                size = pilmoji.getsize(line, font=font)
-                text_w = size[0]
-            except Exception:
-                text_w = len(line) * font_size
-            x = int((W - text_w) // 2)
-            pilmoji.text((x, y_start), line, fill="white", font=font)
-            y_start += line_h
+            _draw_line(img, line, y)
+            y += line_h
 
     img.save(dest)
 

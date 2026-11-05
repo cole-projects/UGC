@@ -61,6 +61,7 @@ async def create_job(request: Request):
         "format": data.get("format", "home_project"),
         "person": data["person"],
         "idea": data["idea"],
+        "created_by": (data.get("created_by") or "Cole").strip() or "Cole",
     })
 
     return {"job_id": job_id}
@@ -172,6 +173,38 @@ async def get_video(job_id: str):
     raise HTTPException(404, "Video not ready")
 
 
+@app.get("/api/jobs/{job_id}/export")
+async def export_job(job_id: str):
+    """Zip the job folder so it can be copied into a local jobs/ directory."""
+    import io
+    import zipfile
+
+    job_d = jobs.job_dir(job_id)
+    if not job_d.exists():
+        raise HTTPException(404, "Job not found")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in job_d.rglob("*"):
+            if path.is_file() and path.name != "state.json":
+                zf.write(path, path.relative_to(job_d).as_posix())
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{job_id}.zip"'},
+    )
+
+
+@app.post("/api/sync-remote")
+async def sync_remote():
+    """Copy Railway jobs into this machine's jobs/ folder."""
+    import os
+    if os.environ.get("RAILWAY_ENVIRONMENT"):
+        return {"ok": True, "pulled": [], "message": "Already running on Railway"}
+    from pull_jobs import pull
+    return {"ok": True, **pull()}
+
+
 @app.get("/api/jobs/{job_id}/captions")
 async def get_captions(job_id: str):
     job_d = jobs.job_dir(job_id)
@@ -262,19 +295,27 @@ async def delete_job(job_id: str):
 @app.get("/api/jobs")
 async def list_jobs():
     jobs_dir = jobs.JOBS_DIR
-    result = []
+    chronological = []
     if jobs_dir.exists():
-        for d in sorted(jobs_dir.iterdir(), reverse=True):
+        for d in sorted(jobs_dir.iterdir()):
             if d.is_dir() and (d / "meta.json").exists():
                 import json as j
                 meta = j.loads((d / "meta.json").read_text())
-                result.append({
+                brief = meta.get("brief", {})
+                chronological.append({
                     "job_id": d.name,
-                    "idea": meta.get("brief", {}).get("idea", ""),
-                    "person": meta.get("brief", {}).get("person", ""),
+                    "idea": brief.get("idea", ""),
+                    "person": brief.get("person", ""),
+                    "created_by": jobs.creator_name(d.name, brief),
                     "has_video": (d / "post" / "final.mp4").exists(),
                 })
-    return result
+    counts = {}
+    for item in chronological:
+        name = item["created_by"]
+        counts[name] = counts.get(name, 0) + 1
+        item["creator_number"] = counts[name]
+    chronological.reverse()
+    return chronological
 
 
 if __name__ == "__main__":
