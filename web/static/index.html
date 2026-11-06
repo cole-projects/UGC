@@ -468,7 +468,9 @@ function showSavedStep(state) {
 
 function stuckOnResume() {
   const p = document.querySelector('.running-state p');
-  return !p || (p.textContent || '').includes('Resuming') || (p.textContent || '').includes('last completed');
+  if (!p) return false;
+  const t = p.textContent || '';
+  return t.includes('Resuming') || t.includes('last completed');
 }
 
 function connectLive(id) {
@@ -512,7 +514,7 @@ function startFileSync() {
     if (state.last_event && stuckOnResume()) showSavedStep(state);
   };
   tick();
-  fileSyncTimer = setInterval(tick, 2000);
+  fileSyncTimer = setInterval(tick, 4000);
 }
 
 function stopFileSync() {
@@ -520,24 +522,32 @@ function stopFileSync() {
 }
 
 function showIncomingFiles(state) {
-  if (state.activity) lastActivity = state.activity;
-  if (state.presence) lastPresence = state.presence;
-  paintCollab();
+  const presence = state.presence || lastPresence;
+  const activity = state.activity || lastActivity;
+  const collabKey = JSON.stringify(presence) + JSON.stringify((activity || []).slice(0, 3));
+  const collabChanged = collabKey !== showIncomingFiles._key;
+  lastPresence = presence;
+  lastActivity = activity;
+  if (collabChanged) {
+    showIncomingFiles._key = collabKey;
+    paintCollab();
+  }
   if (state.has_source_photo && !lastHasSource) {
     lastHasSource = true;
     showSourcePhoto();
   }
   lastHasSource = lastHasSource || !!state.has_source_photo;
   (state.ai_slots || []).forEach(slot => {
-    if (!lastAiSlots.includes(slot)) lastAiSlots.push(slot);
+    if (lastAiSlots.includes(slot)) return;
+    lastAiSlots.push(slot);
     markImageSlot(slot, `image${slot}.png`);
   });
-  if (state.has_recording) {
+  if (state.has_recording && !lastHasRecording) {
     lastHasRecording = true;
     const zone = document.getElementById('zone-recording');
     if (zone) zone.classList.add('uploaded');
     const nameEl = document.getElementById('recording-name');
-    if (nameEl && !nameEl.textContent) nameEl.textContent = 'Recording uploaded';
+    if (nameEl) nameEl.textContent = 'Recording uploaded';
   }
 }
 
@@ -601,9 +611,9 @@ function markImageSlot(slot, label) {
   if (!zone) return;
   zone.classList.add('uploaded');
   const nameEl = document.getElementById(`upload-name-${slot-1}`);
-  if (nameEl) nameEl.textContent = label || `image${slot}.png`;
+  if (nameEl && !nameEl.textContent) nameEl.textContent = label || `image${slot}.png`;
   const preview = document.getElementById(`upload-preview-${slot-1}`);
-  if (preview) {
+  if (preview && !preview.getAttribute('src')) {
     preview.src = `/api/jobs/${jobId}/image/${slot}?t=${Date.now()}`;
     preview.style.display = 'block';
   }
