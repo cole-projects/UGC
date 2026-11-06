@@ -436,6 +436,9 @@ async def resume_job(job_id: str):
     if not job_d.exists():
         raise HTTPException(404, "Job not found")
     if _get_runner(job_id):
+        last = jobs.load_collab(job_id).get("last_event")
+        if last:
+            hub.broadcast(job_id, last)
         return {"ok": True, "job_id": job_id, "already": True}
 
     meta = jobs.load_job_meta(job_id)
