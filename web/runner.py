@@ -44,12 +44,17 @@ class JobRunner:
     # Called from background thread (pipeline context)
     # ------------------------------------------------------------------
     def emit(self, event_type: str, stage: str, status: str, data: dict = None):
-        """Push an SSE event to the browser."""
+        """Push an SSE event to every open tab on this job."""
         payload = {"type": event_type, "stage": stage, "status": status, "data": data or {}}
         if self._loop:
             asyncio.run_coroutine_threadsafe(
                 self._events.put(payload), self._loop
             )
+        from pipeline import jobs
+        from web.hub import hub
+        jobs.remember_event(self.job_id, payload)
+        hub.loop = hub.loop or self._loop
+        hub.broadcast(self.job_id, payload)
 
     def wait_for_response(self, timeout: float = 3600.0) -> dict:
         """Block the pipeline thread until browser sends a response."""
@@ -196,6 +201,8 @@ class JobRunner:
                 "job_id": job_id,
                 "source_is_photo1": any(m.get("image") == 2 for m in chosen.get("messages", []))
                 and len(chosen.get("image_prompts") or []) <= 1,
+                "ai_slots": [i + 1 for i in range(2) if (job_d / f"image{i+1}.png").exists()],
+                "has_recording": (job_d / "app_demo.mp4").exists(),
             })
             self.wait_for_response()
             ai_images = [job_d / f"image{i+1}.png" for i in range(len(chosen.get("image_prompts", [])))]

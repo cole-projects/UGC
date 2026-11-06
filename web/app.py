@@ -24,6 +24,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
 from pipeline import jobs, config as cfg
+from web.hub import hub
 
 app = FastAPI()
 STATIC = Path(__file__).parent / "static"
@@ -31,11 +32,65 @@ app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 # In-memory store of active job runners
 _runners: dict[str, "JobRunner"] = {}
+IDENTITY_COOKIE = "ugc_identity"
 
 
 def _get_runner(job_id: str):
     from web.runner import JobRunner
     return _runners.get(job_id)
+
+
+def _default_who() -> str:
+    return "Ran" if os.environ.get("RAILWAY_ENVIRONMENT") else "Cole"
+
+
+def actor_name(request: Request, override: str | None = None) -> str:
+    raw = override or request.cookies.get(IDENTITY_COOKIE) or _default_who()
+    return jobs.creator_name("session", {"created_by": raw})
+
+
+def _json_with_identity(payload: dict, who: str) -> JSONResponse:
+    resp = JSONResponse(payload)
+    resp.set_cookie(IDENTITY_COOKIE, who, max_age=31536000, samesite="lax")
+    return resp
+
+
+def _job_snapshot(job_id: str) -> dict:
+    job_d = jobs.job_dir(job_id)
+    meta = jobs.load_job_meta(job_id)
+    brief = meta.get("brief", {})
+    collab = jobs.load_collab(job_id)
+    status_data = {}
+    if jobs.STATUS_FILE.exists():
+        status_data = json.loads(jobs.STATUS_FILE.read_text()).get(job_id, {})
+    ai_slots = [i for i in (1, 2) if (job_d / f"image{i}.png").exists()]
+    return {
+        "job_id": job_id,
+        "meta": meta,
+        "status": status_data,
+        "owner": jobs.owner_name(job_id),
+        "created_by": jobs.creator_name(job_id, brief),
+        "collaborators": collab.get("collaborators") or [],
+        "current_ui_step": collab.get("current_ui_step"),
+        "current_actor_id": collab.get("current_actor_id"),
+        "last_event": collab.get("last_event"),
+        "presence": jobs.live_presence(collab),
+        "activity": jobs.read_activity(job_id),
+        "has_video": (job_d / "post" / "final.mp4").exists(),
+        "has_source_photo": (job_d / "source.jpg").exists(),
+        "has_chat": (job_d / "chat.mp4").exists(),
+        "has_recording": (job_d / "app_demo.mp4").exists(),
+        "ai_images": [str(job_d / f"image{i}.png") for i in ai_slots],
+        "ai_slots": ai_slots,
+    }
+
+
+def _note(job_id: str, actor: str, action: str, stage: str, summary: str = "", extra: dict | None = None):
+    line = jobs.append_activity(job_id, actor, action, stage, summary)
+    hub.broadcast(job_id, {"type": "activity", "data": line})
+    if extra:
+        hub.broadcast(job_id, extra)
+    return line
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -48,18 +103,32 @@ async def job_page(job_id: str):
     return (STATIC / "index.html").read_text()
 
 
+@app.get("/api/me")
+async def get_me(request: Request):
+    who = actor_name(request)
+    return _json_with_identity({"name": who}, who)
+
+
+@app.post("/api/me")
+async def set_me(request: Request):
+    data = await request.json()
+    who = actor_name(request, data.get("name"))
+    return _json_with_identity({"name": who}, who)
+
+
 @app.post("/api/jobs")
 async def create_job(request: Request):
     data = await request.json()
-    default_creator = "Ran" if os.environ.get("RAILWAY_ENVIRONMENT") else "Cole"
-    created_by = jobs.creator_name("new", {"created_by": data.get("created_by") or default_creator})
+    created_by = actor_name(request, data.get("created_by"))
     job_id = jobs.new_job(created_by)
+    jobs.touch_presence(job_id, created_by, "scripts")
 
     from web.runner import JobRunner
     runner = JobRunner(job_id)
     _runners[job_id] = runner
 
     loop = asyncio.get_event_loop()
+    hub.loop = loop
     runner.start(loop, {
         "format": data.get("format", "home_project"),
         "person": data["person"],
@@ -67,7 +136,7 @@ async def create_job(request: Request):
         "created_by": created_by,
     })
 
-    return {"job_id": job_id}
+    return _json_with_identity({"job_id": job_id}, created_by)
 
 
 @app.get("/api/jobs/{job_id}/stream")
@@ -91,6 +160,71 @@ async def job_stream(job_id: str):
     )
 
 
+@app.get("/api/jobs/{job_id}/live")
+async def job_live(job_id: str):
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    q = hub.subscribe(job_id)
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        snap = _job_snapshot(job_id)
+        yield f"data: {json.dumps({'type': 'state', 'data': snap})}\n\n"
+        last = snap.get("last_event")
+        if last:
+            yield f"data: {json.dumps(last)}\n\n"
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(q.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield f"data: {json.dumps({'type': 'ping'})}\n\n"
+                    continue
+                yield f"data: {json.dumps(event)}\n\n"
+        finally:
+            hub.unsubscribe(job_id, q)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        }
+    )
+
+
+@app.post("/api/jobs/{job_id}/join")
+async def join_job(job_id: str, request: Request):
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    who = actor_name(request)
+    added = jobs.add_collaborator(job_id, who, "editor")
+    step = jobs.load_collab(job_id).get("current_ui_step") or "brief"
+    if added and who != jobs.owner_name(job_id):
+        _note(job_id, who, "joined", step, f"{who} opened the job")
+    presence = jobs.touch_presence(job_id, who, step)
+    hub.broadcast(job_id, {"type": "presence", "data": {"presence": presence}})
+    return {"ok": True, "who": who, **_job_snapshot(job_id)}
+
+
+@app.post("/api/jobs/{job_id}/presence")
+async def ping_presence(job_id: str, request: Request):
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    data = await request.json()
+    who = actor_name(request)
+    presence = jobs.touch_presence(job_id, who, data.get("ui_step"))
+    hub.broadcast(job_id, {"type": "presence", "data": {"presence": presence}})
+    return {"ok": True, "presence": presence}
+
+
+@app.get("/api/jobs/{job_id}/activity")
+async def get_activity(job_id: str):
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    return {"activity": jobs.read_activity(job_id)}
+
+
 @app.post("/api/jobs/{job_id}/photo-search")
 async def photo_search(job_id: str, request: Request):
     data = await request.json()
@@ -107,6 +241,15 @@ async def respond(job_id: str, request: Request):
     if not runner:
         raise HTTPException(404, "Job not found")
     data = await request.json()
+    who = actor_name(request)
+    stage = jobs.load_collab(job_id).get("current_ui_step") or ""
+    if data.get("action") != "back":
+        summary = "continued"
+        if data.get("choice") is not None:
+            summary = f"picked option {data['choice']}"
+        elif data.get("skip"):
+            summary = "chose own photo"
+        _note(job_id, who, "advanced_step", stage, f"{who} {summary}")
     runner.send_response(data)
     return {"ok": True}
 
@@ -114,6 +257,7 @@ async def respond(job_id: str, request: Request):
 @app.post("/api/jobs/{job_id}/upload")
 async def upload_image(
     job_id: str,
+    request: Request,
     slot: int = Form(...),
     file: UploadFile = File(...),
 ):
@@ -126,11 +270,14 @@ async def upload_image(
     img = ImageOps.exif_transpose(img)  # fix iPhone rotation
     img = img.convert("RGB")
     img.save(dest, "PNG")
+    who = actor_name(request)
+    extra = {"type": "artifact", "data": {"kind": "image", "slot": slot, "actor": who}}
+    _note(job_id, who, "uploaded_ai_image", "ninjachat", f"image{slot}.png", extra)
     return {"ok": True, "path": str(dest)}
 
 
 @app.post("/api/jobs/{job_id}/upload-recording")
-async def upload_recording(job_id: str, file: UploadFile = File(...)):
+async def upload_recording(job_id: str, request: Request, file: UploadFile = File(...)):
     job_d = jobs.job_dir(job_id)
     suffix = Path(file.filename).suffix.lower() or ".mp4"
     dest = job_d / f"app_demo{suffix}"
@@ -141,11 +288,14 @@ async def upload_recording(job_id: str, file: UploadFile = File(...)):
         import subprocess
         mp4 = job_d / "app_demo.mp4"
         subprocess.run(["ffmpeg", "-y", "-i", str(dest), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(mp4)], capture_output=True)
+    who = actor_name(request)
+    extra = {"type": "artifact", "data": {"kind": "recording", "actor": who}}
+    _note(job_id, who, "uploaded_recording", "ninjachat", file.filename or "recording", extra)
     return {"ok": True}
 
 
 @app.post("/api/jobs/{job_id}/source-upload")
-async def upload_source(job_id: str, file: UploadFile = File(...)):
+async def upload_source(job_id: str, request: Request, file: UploadFile = File(...)):
     from PIL import Image, ImageOps
     import io
     job_d = jobs.job_dir(job_id)
@@ -155,6 +305,9 @@ async def upload_source(job_id: str, file: UploadFile = File(...)):
     img = ImageOps.exif_transpose(img)  # auto-rotate based on EXIF orientation
     img = img.convert("RGB")
     img.save(dest, "JPEG", quality=92)
+    who = actor_name(request)
+    extra = {"type": "artifact", "data": {"kind": "source", "actor": who}}
+    _note(job_id, who, "uploaded_photo", "source_photo", "source.jpg", extra)
     return {"ok": True}
 
 
@@ -165,6 +318,14 @@ async def get_source_photo(job_id: str):
     if src.exists():
         return FileResponse(str(src))
     raise HTTPException(404, "No source photo yet")
+
+
+@app.get("/api/jobs/{job_id}/image/{slot}")
+async def get_ai_image(job_id: str, slot: int):
+    path = jobs.job_dir(job_id) / f"image{slot}.png"
+    if path.exists():
+        return FileResponse(str(path))
+    raise HTTPException(404, "No image yet")
 
 
 @app.get("/api/jobs/{job_id}/video")
@@ -220,28 +381,9 @@ async def get_captions(job_id: str):
 @app.get("/api/jobs/{job_id}/state")
 async def job_state(job_id: str):
     """Return the saved state of a job so the UI can resume it."""
-    import json as j
-    job_d = jobs.job_dir(job_id)
-    meta_path = job_d / "meta.json"
-    if not meta_path.exists():
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
         raise HTTPException(404, "Job not found")
-
-    meta = j.loads(meta_path.read_text())
-    status_data = {}
-    status_file = jobs.STATUS_FILE
-    if status_file.exists():
-        all_status = j.loads(status_file.read_text())
-        status_data = all_status.get(job_id, {})
-
-    return {
-        "job_id": job_id,
-        "meta": meta,
-        "status": status_data,
-        "has_video": (job_d / "post" / "final.mp4").exists(),
-        "has_source_photo": (job_d / "source.jpg").exists(),
-        "has_chat": (job_d / "chat.mp4").exists(),
-        "ai_images": [str(p) for p in [job_d / "image1.png", job_d / "image2.png"] if p.exists()],
-    }
+    return _job_snapshot(job_id)
 
 
 @app.post("/api/jobs/{job_id}/reset-stage")
@@ -275,6 +417,8 @@ async def go_back(job_id: str, request: Request):
     if runner:
         runner.send_response({"action": "back"})
 
+    who = actor_name(request)
+    _note(job_id, who, "went_back", from_stage, f"{who} went back to {target}")
     meta = jobs.load_job_meta(job_id)
     brief = meta.get("brief", {})
     from web.runner import JobRunner
@@ -287,12 +431,13 @@ async def go_back(job_id: str, request: Request):
 @app.post("/api/jobs/{job_id}/resume")
 async def resume_job(job_id: str):
     """Re-create a runner for an in-progress job and resume from last done stage."""
-    import json as j
     job_d = jobs.job_dir(job_id)
     if not job_d.exists():
         raise HTTPException(404, "Job not found")
+    if _get_runner(job_id):
+        return {"ok": True, "job_id": job_id, "already": True}
 
-    meta = j.loads((job_d / "meta.json").read_text()) if (job_d / "meta.json").exists() else {}
+    meta = jobs.load_job_meta(job_id)
     brief = meta.get("brief", {})
 
     from web.runner import JobRunner
@@ -300,6 +445,7 @@ async def resume_job(job_id: str):
     _runners[job_id] = runner
 
     loop = asyncio.get_event_loop()
+    hub.loop = loop
     runner.start(loop, brief)
     return {"ok": True, "job_id": job_id}
 
@@ -322,15 +468,18 @@ async def delete_job(job_id: str):
 async def list_jobs():
     chronological = []
     for d in jobs.iter_job_dirs():
-        import json as j
-        meta = j.loads((d / "meta.json").read_text())
+        meta = json.loads((d / "meta.json").read_text())
         brief = meta.get("brief", {})
+        collab = jobs.load_collab(d.name)
         chronological.append({
             "job_id": d.name,
             "idea": brief.get("idea", ""),
             "person": brief.get("person", ""),
             "created_by": jobs.creator_name(d.name, brief),
             "has_video": (d / "post" / "final.mp4").exists(),
+            "current_ui_step": collab.get("current_ui_step"),
+            "here": [p["user_id"] for p in jobs.live_presence(collab)],
+            "collaborators": [c.get("user_id") for c in (collab.get("collaborators") or [])],
         })
     counts = {}
     for item in chronological:
