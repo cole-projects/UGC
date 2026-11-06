@@ -187,7 +187,8 @@ async def job_live(job_id: str):
         event_generator(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-store",
+            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         }
     )
@@ -316,7 +317,7 @@ async def get_source_photo(job_id: str):
     job_d = jobs.job_dir(job_id)
     src = job_d / "source.jpg"
     if src.exists():
-        return FileResponse(str(src))
+        return FileResponse(str(src), headers={"Cache-Control": "no-store"})
     raise HTTPException(404, "No source photo yet")
 
 
@@ -324,7 +325,7 @@ async def get_source_photo(job_id: str):
 async def get_ai_image(job_id: str, slot: int):
     path = jobs.job_dir(job_id) / f"image{slot}.png"
     if path.exists():
-        return FileResponse(str(path))
+        return FileResponse(str(path), headers={"Cache-Control": "no-store"})
     raise HTTPException(404, "No image yet")
 
 

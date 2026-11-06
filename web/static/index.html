@@ -220,6 +220,7 @@ let uploadedImages = {};
 let currentUiStage = null;
 let whoAmI = localStorage.getItem('creator') || '';
 let presenceTimer = null;
+let fileSyncTimer = null;
 let lastActivity = [];
 let lastPresence = [];
 let lastAiSlots = [];
@@ -255,6 +256,7 @@ async function deleteJob(id) {
 
 function goHome() {
   stopPresence();
+  stopFileSync();
   if (eventSource) { eventSource.close(); eventSource = null; }
   jobId = null;
   lastActivity = [];
@@ -420,6 +422,7 @@ async function startJob() {
   history.pushState({}, '', `/jobs/${job_id}`);
   connectLive(job_id);
   startPresence();
+  startFileSync();
   renderRunning('✏️', 'Drafting scripts with Claude...', 'scripts');
   setStageActive('scripts');
 }
@@ -432,6 +435,7 @@ async function openJob(id) {
   if (state) applyCollabState(state);
   connectLive(id);
   startPresence();
+  startFileSync();
 
   if (!state) return;
 
@@ -479,6 +483,65 @@ function startPresence() {
 
 function stopPresence() {
   if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+}
+
+function startFileSync() {
+  stopFileSync();
+  const tick = async () => {
+    if (!jobId) return;
+    const state = await fetch(`/api/jobs/${jobId}/state`).then(r => r.json()).catch(() => null);
+    if (!state || !jobId) return;
+    showIncomingFiles(state);
+  };
+  tick();
+  fileSyncTimer = setInterval(tick, 2000);
+}
+
+function stopFileSync() {
+  if (fileSyncTimer) { clearInterval(fileSyncTimer); fileSyncTimer = null; }
+}
+
+function showIncomingFiles(state) {
+  if (state.activity) lastActivity = state.activity;
+  if (state.presence) lastPresence = state.presence;
+  paintCollab();
+  if (state.has_source_photo && !lastHasSource) {
+    lastHasSource = true;
+    showSourcePhoto();
+  }
+  lastHasSource = lastHasSource || !!state.has_source_photo;
+  (state.ai_slots || []).forEach(slot => {
+    if (!lastAiSlots.includes(slot)) lastAiSlots.push(slot);
+    markImageSlot(slot, `image${slot}.png`);
+  });
+  if (state.has_recording) {
+    lastHasRecording = true;
+    const zone = document.getElementById('zone-recording');
+    if (zone) zone.classList.add('uploaded');
+    const nameEl = document.getElementById('recording-name');
+    if (nameEl && !nameEl.textContent) nameEl.textContent = 'Recording uploaded';
+  }
+}
+
+function showSourcePhoto() {
+  const nameEl = document.getElementById('source-upload-name');
+  if (nameEl) nameEl.textContent = 'source.jpg uploaded';
+  const btn = document.getElementById('continue-photo');
+  if (btn) btn.disabled = false;
+  let preview = document.querySelector('.source-photo-preview');
+  if (!preview) {
+    const zone = document.querySelector('.upload-zone');
+    if (zone && document.getElementById('continue-photo')) {
+      preview = document.createElement('img');
+      preview.className = 'source-photo-preview';
+      preview.alt = 'Source photo';
+      zone.parentNode.insertBefore(preview, zone);
+    }
+  }
+  if (preview) {
+    preview.src = `/api/jobs/${jobId}/source-photo?t=${Date.now()}`;
+    preview.style.display = 'block';
+  }
 }
 
 function applyCollabState(state) {
@@ -547,25 +610,20 @@ function handleEvent(event) {
     return;
   }
   if (type === 'artifact') {
-    if (data.kind === 'source') lastHasSource = true;
-    if (data.kind === 'recording') lastHasRecording = true;
     if (data.kind === 'source') {
-      const nameEl = document.getElementById('source-upload-name');
-      if (nameEl) nameEl.textContent = `${data.actor || 'Someone'} uploaded source.jpg`;
-      const btn = document.getElementById('continue-photo');
-      if (btn) btn.disabled = false;
-      const preview = document.querySelector('.source-photo-preview');
-      if (preview) {
-        preview.src = `/api/jobs/${jobId}/source-photo?t=${Date.now()}`;
-        preview.style.display = 'block';
-      }
+      lastHasSource = true;
+      showSourcePhoto();
     }
-    if (data.kind === 'image') markImageSlot(data.slot, `${data.actor || 'Someone'} uploaded image${data.slot}.png`);
+    if (data.kind === 'image') {
+      if (!lastAiSlots.includes(data.slot)) lastAiSlots.push(data.slot);
+      markImageSlot(data.slot, 'Photo uploaded');
+    }
     if (data.kind === 'recording') {
+      lastHasRecording = true;
       const zone = document.getElementById('zone-recording');
       if (zone) zone.classList.add('uploaded');
       const nameEl = document.getElementById('recording-name');
-      if (nameEl) nameEl.textContent = `${data.actor || 'Someone'} uploaded a recording`;
+      if (nameEl) nameEl.textContent = 'Recording uploaded';
     }
     return;
   }
