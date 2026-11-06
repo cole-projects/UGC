@@ -124,6 +124,7 @@ class JobRunner:
                     self.emit("stage_update", "scripts", "waiting", {"scripts": existing})
                     response = self.wait_for_response()
                     chosen = existing[int(response["choice"])]
+                    chosen = draft._force_one_photo(chosen)
                 else:
                     self.emit("stage_update", "scripts", "running")
                     scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
@@ -133,6 +134,8 @@ class JobRunner:
                     chosen = scripts[int(response["choice"])]
                 jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": chosen})
                 jobs.mark(job_id, "scripts", "done")
+            else:
+                chosen = draft._force_one_photo(chosen)
             self.emit("stage_update", "scripts", "done", {"chosen": chosen})
         else:
             meta = jobs.load_job_meta(job_id)
@@ -147,12 +150,14 @@ class JobRunner:
                 self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
             response = self.wait_for_response()
             chosen = scripts[int(response["choice"])]
+            chosen = draft._force_one_photo(chosen)
 
             violations = draft.check_content_rules(chosen)
             if violations:
                 self.emit("stage_update", "scripts", "violations", {"violations": violations})
                 response = self.wait_for_response()
                 chosen = scripts[int(response["choice"])]
+                chosen = draft._force_one_photo(chosen)
 
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "brief": brief, "scripts": scripts, "script": chosen})
             jobs.mark(job_id, "scripts", "done")
