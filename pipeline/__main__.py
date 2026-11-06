@@ -121,7 +121,7 @@ def new(
         chat_video, timings = asyncio.run(simulator.record_chat(
             job_d,
             chosen["contact_name"],
-            chosen["messages"],
+            simulator.one_photo_messages(chosen["messages"]),
             simulator.chat_image_paths(src, ai_images, chosen["messages"]),
             speed=defaults["chat"]["playback_speed"],
         ))

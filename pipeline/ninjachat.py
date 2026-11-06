@@ -19,10 +19,8 @@ def manual_step(job_dir: Path, image_prompts: list[str], source_photo: Path):
         print("  4. Load the result from step 3 as your new photo")
         print("  5. Type prompt 2, generate, save the result")
 
-    print("\nDrop your files into the job folder:")
-    for i in range(1, len(image_prompts) + 1):
-        required = "(required)" if i == 1 else "(optional)"
-        print(f"  {job_dir}/image{i}.png  {required}")
+    print("\nDrop the final result into the job folder:")
+    print(f"  {job_dir}/image1.png  (required)")
 
     print("\nTip: AirDrop from iPhone -> Mac, then drag into the folder above.")
     print("     Or save to iCloud Photos and download on Mac.")
@@ -46,10 +44,11 @@ def manual_step(job_dir: Path, image_prompts: list[str], source_photo: Path):
         input()
 
     images = []
-    for i in range(1, len(image_prompts) + 1):
-        p = job_dir / f"image{i}.png"
+    for name in ("image1.png", "image2.png"):
+        p = job_dir / name
         if p.exists():
             images.append(p)
+            break
 
     print(f"\nFound {len(images)} image(s). Continuing...")
     return images

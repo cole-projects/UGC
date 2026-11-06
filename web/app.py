@@ -36,8 +36,13 @@ IDENTITY_COOKIE = "ugc_identity"
 
 
 def _get_runner(job_id: str):
-    from web.runner import JobRunner
-    return _runners.get(job_id)
+    runner = _runners.get(job_id)
+    if runner is None:
+        return None
+    if hasattr(runner, "is_alive") and not runner.is_alive():
+        _runners.pop(job_id, None)
+        return None
+    return runner
 
 
 def _default_who() -> str:
@@ -63,7 +68,14 @@ def _job_snapshot(job_id: str) -> dict:
     status_data = {}
     if jobs.STATUS_FILE.exists():
         status_data = json.loads(jobs.STATUS_FILE.read_text()).get(job_id, {})
-    ai_slots = [i for i in (1, 2) if (job_d / f"image{i}.png").exists()]
+    ai_slots = jobs.uploaded_slots(job_id)
+    last_event = jobs.attach_uploaded_files(job_id, collab.get("last_event"))
+    live = _get_runner(job_id)
+    if live and live.current_event:
+        if live.current_event.get("status") == "running":
+            last_event = live.current_event
+        else:
+            last_event = jobs.attach_uploaded_files(job_id, live.current_event)
     return {
         "job_id": job_id,
         "meta": meta,
@@ -73,7 +85,7 @@ def _job_snapshot(job_id: str) -> dict:
         "collaborators": collab.get("collaborators") or [],
         "current_ui_step": collab.get("current_ui_step"),
         "current_actor_id": collab.get("current_actor_id"),
-        "last_event": collab.get("last_event"),
+        "last_event": last_event,
         "presence": jobs.live_presence(collab),
         "activity": jobs.read_activity(job_id),
         "has_video": (job_d / "post" / "final.mp4").exists(),
@@ -236,12 +248,27 @@ async def photo_search(job_id: str, request: Request):
     return {"candidates": candidates}
 
 
+@app.post("/api/jobs/{job_id}/script-draft")
+async def save_script_draft(job_id: str, request: Request):
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    data = await request.json()
+    event = jobs.save_script_draft(
+        job_id,
+        data.get("contact_name") or "",
+        data.get("messages") or [],
+    )
+    return {"ok": True, "last_event": event}
+
+
 @app.post("/api/jobs/{job_id}/respond")
 async def respond(job_id: str, request: Request):
     runner = _get_runner(job_id)
     if not runner:
         raise HTTPException(404, "Job not found")
     data = await request.json()
+    if data.get("action") != "back" and not runner.is_waiting():
+        return {"ok": True, "ignored": True}
     who = actor_name(request)
     stage = jobs.load_collab(job_id).get("current_ui_step") or ""
     if data.get("action") != "back":
@@ -274,6 +301,7 @@ async def upload_image(
     who = actor_name(request)
     extra = {"type": "artifact", "data": {"kind": "image", "slot": slot, "actor": who}}
     _note(job_id, who, "uploaded_ai_image", "ninjachat", f"image{slot}.png", extra)
+    jobs.attach_uploaded_files(job_id, persist=True)
     return {"ok": True, "path": str(dest)}
 
 
@@ -292,6 +320,7 @@ async def upload_recording(job_id: str, request: Request, file: UploadFile = Fil
     who = actor_name(request)
     extra = {"type": "artifact", "data": {"kind": "recording", "actor": who}}
     _note(job_id, who, "uploaded_recording", "ninjachat", file.filename or "recording", extra)
+    jobs.attach_uploaded_files(job_id, persist=True)
     return {"ok": True}
 
 
@@ -323,7 +352,10 @@ async def get_source_photo(job_id: str):
 
 @app.get("/api/jobs/{job_id}/image/{slot}")
 async def get_ai_image(job_id: str, slot: int):
-    path = jobs.job_dir(job_id) / f"image{slot}.png"
+    job_d = jobs.job_dir(job_id)
+    path = job_d / f"image{slot}.png"
+    if not path.exists() and slot == 1:
+        path = job_d / "image2.png"
     if path.exists():
         return FileResponse(str(path), headers={"Cache-Control": "no-store"})
     raise HTTPException(404, "No image yet")
@@ -435,8 +467,9 @@ async def resume_job(job_id: str):
     job_d = jobs.job_dir(job_id)
     if not job_d.exists():
         raise HTTPException(404, "Job not found")
-    if _get_runner(job_id):
-        last = jobs.load_collab(job_id).get("last_event")
+    runner = _get_runner(job_id)
+    if runner:
+        last = runner.current_event or jobs.attach_uploaded_files(job_id)
         if last:
             hub.broadcast(job_id, last)
         return {"ok": True, "job_id": job_id, "already": True}

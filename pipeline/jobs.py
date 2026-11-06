@@ -275,10 +275,38 @@ def touch_presence(job_id: str, user_id: str, ui_step: str | None = None) -> lis
     return live_presence(data)
 
 
+def uploaded_slots(job_id: str) -> list[int]:
+    job_d = job_dir(job_id)
+    if (job_d / "image1.png").exists() or (job_d / "image2.png").exists():
+        return [1]
+    return []
+
+
+def has_recording_file(job_id: str) -> bool:
+    return (job_dir(job_id) / "app_demo.mp4").exists()
+
+
+def attach_uploaded_files(job_id: str, event: dict | None = None, persist: bool = False) -> dict | None:
+    """Keep the waiting screen in sync with photos already on disk."""
+    data = load_collab(job_id)
+    event = event if event is not None else data.get("last_event")
+    if not event:
+        return event
+    payload = dict(event.get("data") or {})
+    payload["ai_slots"] = uploaded_slots(job_id)
+    payload["has_recording"] = has_recording_file(job_id)
+    payload["has_source_photo"] = (job_dir(job_id) / "source.jpg").exists()
+    event = {**event, "data": payload}
+    if persist:
+        data["last_event"] = event
+        save_collab(job_id, data)
+    return event
+
+
 def remember_event(job_id: str, event: dict, actor: str | None = None):
     status = event.get("status")
     stage = event.get("stage")
-    keep = status in ("waiting", "waiting_upload") or (
+    keep = status in ("waiting", "waiting_upload", "running") or (
         stage == "complete" and status == "done"
     )
     if not keep:
@@ -326,3 +354,28 @@ def read_activity(job_id: str, limit: int = 40) -> list[dict]:
 def owner_name(job_id: str) -> str:
     meta = load_job_meta(job_id)
     return creator_name(job_id, meta.get("brief"))
+
+
+def save_script_draft(job_id: str, contact_name: str, messages: list) -> dict:
+    """Keep Review Script text even if he leaves before Record Chat."""
+    from pipeline.simulator import one_photo_messages
+    messages = one_photo_messages(messages)
+    meta = load_job_meta(job_id)
+    script = meta.get("script") or {}
+    script["contact_name"] = contact_name
+    script["messages"] = messages
+    meta["script"] = script
+    save_job_meta(job_id, meta)
+    data = load_collab(job_id)
+    event = data.get("last_event") or {}
+    payload = event.get("data") or {}
+    payload["contact_name"] = contact_name
+    payload["messages"] = messages
+    event["data"] = payload
+    event["type"] = event.get("type") or "stage_update"
+    event["stage"] = "script_review"
+    event["status"] = "waiting"
+    data["last_event"] = event
+    data["current_ui_step"] = "script_review"
+    save_collab(job_id, data)
+    return event

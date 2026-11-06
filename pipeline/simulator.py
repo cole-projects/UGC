@@ -213,18 +213,29 @@ def _crop_and_convert(src: Path, dest: Path):
         raise RuntimeError(f"FFmpeg crop failed:\n{result.stderr[-1500:]}")
 
 
-def chat_image_paths(source: Path, ai_images: list[Path], messages: list[dict]) -> list[Path]:
-    """Map script photo slots to files.
+def one_photo_messages(messages: list[dict]) -> list[dict]:
+    """Keep at most one photo in the chat, always as photo1."""
+    last_photo_i = None
+    for i, m in enumerate(messages or []):
+        if m.get("image"):
+            last_photo_i = i
+    out = []
+    for i, m in enumerate(messages or []):
+        msg = dict(m)
+        if msg.get("image"):
+            if i != last_photo_i:
+                continue
+            msg["image"] = 1
+        out.append(msg)
+    return out
 
-    A script that sends photo1 and then photo2, with a single NinjaChat result,
-    uses the original photo as photo1 and the AI result as photo2.
-    Scripts that only send the edited photo keep photo1 as that result.
-    """
-    uses_second = any(m.get("image") == 2 for m in messages)
-    ai_images = [p for p in ai_images if p.exists()]
-    if uses_second and len(ai_images) <= 1 and source.exists():
-        return [source, *ai_images]
-    return ai_images
+
+def chat_image_paths(source: Path, ai_images: list[Path], messages: list[dict] | None = None) -> list[Path]:
+    """FakeChat gets one photo: the NinjaChat result."""
+    for p in ai_images or []:
+        if p.exists():
+            return [p]
+    return []
 
 
 def messages_to_script(messages: list[dict]) -> str:

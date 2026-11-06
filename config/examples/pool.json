@@ -13,8 +13,7 @@
     {"sender": "them", "text": "WHO READS A POOL IN INCHES", "image": null, "sfx": "dramatic_dun"},
     {"sender": "me", "text": "He did put in a ladder tho 🪜", "image": null, "sfx": null},
     {"sender": "them", "text": "YOU COULD STEP IN WITH ONE LEG", "image": null, "sfx": null},
-    {"sender": "me", "text": "Wait", "image": null, "sfx": null},
-    {"sender": "me", "text": "", "image": 2, "sfx": "crowd_gasp"},
+    {"sender": "me", "text": "Wait till you see who's in it", "image": null, "sfx": null},
     {"sender": "them", "text": "IS THAT ZEUS", "image": null, "sfx": null},
     {"sender": "me", "text": "He jumped in before the water was even full", "image": null, "sfx": null},
     {"sender": "me", "text": "He won't come out. He growled at the ladder", "image": null, "sfx": null},
@@ -27,8 +26,7 @@
     {"sender": "them", "text": "OF COURSE HE DID", "image": null, "sfx": "laugh_track"}
   ],
   "image_prompts": [
-    "make this backyard pool tiny, like a small hot tub sized hole in the patio",
-    "put a golden retriever dog sitting happily in the tiny pool"
+    "make this backyard pool tiny, like a small hot tub sized hole in the patio, then put a golden retriever sitting happily in it"
   ],
   "caption": "he paid 18k for this 😭",
   "hashtags": ["#ad", "#ninjachat", "#prank", "#goviral", "#dad", "#pool"],

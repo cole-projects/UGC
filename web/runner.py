@@ -24,6 +24,8 @@ class JobRunner:
         self._response: Queue = Queue()                  # browser -> pipeline (blocking)
         self._loop = None
         self._thread = None
+        self.current_event = None
+        self._waiting = False
 
     # ------------------------------------------------------------------
     # Called from FastAPI (async context) to send data to browser
@@ -36,6 +38,12 @@ class JobRunner:
                 break
             yield event
 
+    def is_alive(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def is_waiting(self) -> bool:
+        return self._waiting and self.is_alive()
+
     def send_response(self, data: dict):
         """Called by FastAPI endpoint when browser sends a choice."""
         self._response.put(data)
@@ -46,6 +54,7 @@ class JobRunner:
     def emit(self, event_type: str, stage: str, status: str, data: dict = None):
         """Push an SSE event to every open tab on this job."""
         payload = {"type": event_type, "stage": stage, "status": status, "data": data or {}}
+        self.current_event = payload
         if self._loop:
             asyncio.run_coroutine_threadsafe(
                 self._events.put(payload), self._loop
@@ -58,10 +67,13 @@ class JobRunner:
 
     def wait_for_response(self, timeout: float = 3600.0) -> dict:
         """Block the pipeline thread until browser sends a response."""
+        self._waiting = True
         try:
             data = self._response.get(timeout=timeout)
         except Empty:
             raise TimeoutError("Timed out waiting for user response")
+        finally:
+            self._waiting = False
         if data.get("action") == "back":
             raise BackRequested()
         return data
@@ -192,21 +204,20 @@ class JobRunner:
         # ── Stage 2: NinjaChat (manual) ─────────────────────────────────
         if jobs.is_done(job_id, "ninjachat"):
             meta = jobs.load_job_meta(job_id)
-            ai_images = [Path(p) for p in meta.get("ai_images", []) if Path(p).exists()]
+            ai_images = [Path(p) for p in meta.get("ai_images", []) if Path(p).exists()][:1]
+            if not ai_images:
+                ai_images = [p for p in (job_d / "image1.png", job_d / "image2.png") if p.exists()][:1]
             self.emit("stage_update", "ninjachat", "done", {"count": len(ai_images)})
         else:
             self.emit("stage_update", "ninjachat", "waiting", {
                 "image_prompts": chosen.get("image_prompts", []),
                 "source_photo": str(src),
                 "job_id": job_id,
-                "source_is_photo1": any(m.get("image") == 2 for m in chosen.get("messages", []))
-                and len(chosen.get("image_prompts") or []) <= 1,
-                "ai_slots": [i + 1 for i in range(2) if (job_d / f"image{i+1}.png").exists()],
+                "ai_slots": [1] if (job_d / "image1.png").exists() or (job_d / "image2.png").exists() else [],
                 "has_recording": (job_d / "app_demo.mp4").exists(),
             })
             self.wait_for_response()
-            ai_images = [job_d / f"image{i+1}.png" for i in range(len(chosen.get("image_prompts", [])))]
-            ai_images = [p for p in ai_images if p.exists()]
+            ai_images = [p for p in (job_d / "image1.png", job_d / "image2.png") if p.exists()][:1]
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "ai_images": [str(p) for p in ai_images]})
             jobs.mark(job_id, "ninjachat", "done")
             self.emit("stage_update", "ninjachat", "done", {"count": len(ai_images)})
@@ -220,16 +231,17 @@ class JobRunner:
 
         if not jobs.is_done(job_id, "chat"):
             import time; time.sleep(1.5)  # let browser reconnect SSE after NinjaChat respond
-            source_is_photo1 = any(m.get("image") == 2 for m in messages) and len(ai_images) <= 1
+            saved = jobs.load_job_meta(job_id).get("script") or {}
+            contact = saved.get("contact_name") or contact
+            messages = simulator.one_photo_messages(saved.get("messages") or messages)
             self.emit("stage_update", "script_review", "waiting", {
                 "contact_name": contact,
                 "messages": messages,
                 "ai_image_count": ai_image_count,
-                "source_is_photo1": source_is_photo1,
             })
             response = self.wait_for_response()
             contact = response.get("contact_name", contact)
-            messages = response.get("messages", messages)
+            messages = simulator.one_photo_messages(response.get("messages", messages))
             # Save updated script
             chosen["contact_name"] = contact
             chosen["messages"] = messages
@@ -249,7 +261,7 @@ class JobRunner:
                 chat_video, timings = loop.run_until_complete(simulator.record_chat(
                     job_d,
                     contact,
-                    messages,
+                    simulator.one_photo_messages(messages),
                     simulator.chat_image_paths(src, ai_images, messages),
                     speed=defaults["chat"]["playback_speed"],
                 ))

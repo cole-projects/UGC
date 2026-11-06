@@ -459,6 +459,14 @@ function showSavedStep(state) {
   if (!state) return;
   if (state.last_event) {
     handleEvent(state.last_event);
+    (state.ai_slots || []).forEach(slot => markImageSlot(slot, `image${slot}.png`));
+    if (state.has_recording) {
+      lastHasRecording = true;
+      const zone = document.getElementById('zone-recording');
+      if (zone) zone.classList.add('uploaded');
+      const nameEl = document.getElementById('recording-name');
+      if (nameEl && !nameEl.textContent) nameEl.textContent = 'Recording already uploaded';
+    }
     return;
   }
   if (stuckOnResume()) {
@@ -656,7 +664,7 @@ function handleEvent(event) {
     }
     return;
   }
-  if (status === 'waiting' || status === 'waiting_upload' || (stage === 'complete' && status === 'done')) {
+  if (status === 'waiting' || status === 'waiting_upload' || status === 'running' || (stage === 'complete' && status === 'done')) {
     currentUiStage = stage;
   }
 
@@ -665,6 +673,11 @@ function handleEvent(event) {
     return;
   }
 
+  if (stage === 'scripts' && status === 'running') {
+    renderRunning('✏️', 'Drafting scripts with Claude...', 'scripts');
+    setStageActive('scripts');
+    return;
+  }
   if (stage === 'scripts' && status === 'waiting') {
     renderScriptPicker(data.scripts);
     setStageDone(['brief']);
@@ -738,8 +751,17 @@ function handleEvent(event) {
     setStageActive('assembly');
     return;
   }
+  if (stage === 'assembly' && status === 'running') {
+    renderRunning('🎬', 'Assembling video with FFmpeg...', 'assembly');
+    setStageActive('assembly');
+    return;
+  }
   if (stage === 'assembly' && status === 'done') {
     setStageDone(['assembly']);
+    return;
+  }
+  if (stage === 'post' && status === 'running') {
+    renderRunning('📦', 'Writing captions...', 'complete');
     return;
   }
   if (stage === 'complete' && status === 'done') {
@@ -804,7 +826,7 @@ function renderScriptPicker(scripts) {
       <div class="contact">Contact: ${s.contact_name}</div>
       <div class="meta">
         <span class="tag">${s.messages.length} msgs</span>
-        <span class="tag">${s.image_prompts.length} image${s.image_prompts.length > 1 ? 's' : ''}</span>
+        <span class="tag">1 image</span>
       </div>
       <div class="script-messages">
         ${s.messages.slice(0, 8).map(m => `
@@ -957,29 +979,29 @@ function renderNinjaChat(data) {
     </div>
   `).join('');
 
-  const uploadZones = prompts.map((p, i) => `
-    <div class="upload-zone" id="zone-${i}" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleDrop(event, ${i+1})">
+  const uploadZones = `
+    <div class="upload-zone" id="zone-0" ondragover="event.preventDefault(); this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleDrop(event, 1)">
       <div class="upload-icon">📷</div>
-      <div class="upload-label">${data.source_is_photo1 ? 'Photo 2 — the outdoor reveal' : 'Image ' + (i + 1) + ' result'}<br><small>Drop file or click to browse</small></div>
-      <div class="upload-name" id="upload-name-${i}"></div>
-      <img id="upload-preview-${i}" class="upload-preview" style="display:none">
-      <input type="file" accept="image/*" onchange="handleFileInput(this, ${i+1})">
+      <div class="upload-label">NinjaChat result<br><small>Drop the final edited photo, or click to browse</small></div>
+      <div class="upload-name" id="upload-name-0"></div>
+      <img id="upload-preview-0" class="upload-preview" style="display:none">
+      <input type="file" accept="image/*" onchange="handleFileInput(this, 1)">
     </div>
-  `).join('');
+  `;
 
   document.getElementById('main').innerHTML = `
     ${backBar()}
     <div class="section-header">
       <h2>NinjaChat Step</h2>
-      <p>Edit your photo on iPhone using NinjaChat, save the results, then upload them here.</p>
+      <p>Edit your photo on iPhone using NinjaChat, save the final result, then upload it here.</p>
     </div>
 
     <div class="description-box">
       📱 <strong>Steps:</strong><br>
       1. Open NinjaChat on your iPhone<br>
       2. Load the source photo and type each prompt below<br>
-      3. Save each result and AirDrop to your Mac<br>
-      4. Drop the files in the upload zones below
+      3. Save the final result and AirDrop to your Mac<br>
+      4. Drop that one file in the upload zone below
     </div>
 
     <img src="/api/jobs/${jobId}/source-photo" class="source-photo-preview" alt="Source photo" onerror="this.style.display='none'">
@@ -995,12 +1017,8 @@ function renderNinjaChat(data) {
     </div>
     <div class="ninjachat-prompts">${promptsHtml}</div>
 
-    ${data.source_is_photo1 ? `
-    <div class="description-box">
-      Photo 1 in the chat is the original indoor photo, already saved. Upload only the NinjaChat result here. That file is photo 2, the outdoor reveal.
-    </div>` : ''}
     <div class="section-header">
-      <h2 style="font-size:16px;">Upload Your Results</h2>
+      <h2 style="font-size:16px;">Upload Your Result</h2>
     </div>
     <div class="upload-grid">${uploadZones}</div>
 
@@ -1019,7 +1037,8 @@ function renderNinjaChat(data) {
       Done, Continue →
     </button>
   `;
-  (data.ai_slots || lastAiSlots || []).forEach(s => markImageSlot(s));
+  const slots = [...new Set([...(data.ai_slots || []), ...(lastAiSlots || [])])].filter(s => s === 1);
+  slots.forEach(s => markImageSlot(s));
   if (data.has_recording || lastHasRecording) {
     const zone = document.getElementById('zone-recording');
     if (zone) zone.classList.add('uploaded');
@@ -1082,11 +1101,30 @@ async function uploadRecording(file) {
 
 async function confirmNinjaChat() {
   await respond({ done: true });
-  renderRunning('💬', 'Recording the chat in FakeChat simulator...', 'chat');
-  setStageActive('chat');
+  renderRunning('📋', 'Opening script review...', 'script_review');
+  setStageActive('script_review');
 }
 
 let scriptMsgs = [];
+
+function saveScriptDraftNow() {
+  const contactEl = document.getElementById('review-contact');
+  const scriptEl = document.getElementById('review-script');
+  if (!contactEl || !scriptEl || !jobId) return;
+  fetch(`/api/jobs/${jobId}/script-draft`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contact_name: contactEl.value,
+      messages: onePhotoMessages(textToMessages(scriptEl.value, scriptMsgs)),
+    }),
+  }).catch(() => {});
+}
+
+window.addEventListener('pagehide', saveScriptDraftNow);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveScriptDraftNow();
+});
 
 function messagesToText(messages) {
   return messages.map(m => {
@@ -1111,26 +1149,35 @@ function textToMessages(text, originals) {
     }
     const photo = body.match(/^photo([12])$/i);
     const msg = photo
-      ? { sender, text: '', image: parseInt(photo[1], 10), sfx: null }
+      ? { sender, text: '', image: 1, sfx: null }
       : { sender, text: body, image: null, sfx: null };
     const match = prior.find(o =>
       o.sender === msg.sender &&
-      (msg.image ? o.image === msg.image : !o.image && o.text === msg.text)
+      (msg.image ? o.image : !o.image && o.text === msg.text)
     );
     if (match && match.sfx) msg.sfx = match.sfx;
     return msg;
   });
 }
 
+function onePhotoMessages(messages) {
+  const list = messages || [];
+  let lastPhoto = -1;
+  list.forEach((m, i) => { if (m.image) lastPhoto = i; });
+  return list.filter((m, i) => !m.image || i === lastPhoto).map(m => {
+    const msg = { ...m };
+    if (msg.image) msg.image = 1;
+    return msg;
+  });
+}
+
 function renderScriptReview(data) {
-  scriptMsgs = JSON.parse(JSON.stringify(data.messages || []));
+  scriptMsgs = onePhotoMessages(JSON.parse(JSON.stringify(data.messages || [])));
   document.getElementById('main').innerHTML = `
     ${backBar()}
     <div class="section-header">
       <h2>Review Script</h2>
-      <p>${data.source_is_photo1
-        ? 'Paste the whole chat into the box. One message per line, starting with me: or them:. photo1 is the original indoor photo. photo2 is the NinjaChat reveal.'
-        : 'Paste the whole chat into the box. One message per line, starting with me: or them:. Use me: photo1 for the picture.'}</p>
+      <p>Paste the whole chat into the box. One message per line, starting with me: or them:. Use me: photo1 for the picture. One photo only.</p>
     </div>
     <div class="card" style="margin-bottom:16px;">
       <div class="field" style="margin-bottom:0;">
@@ -1151,11 +1198,20 @@ function renderScriptReview(data) {
   `;
   document.getElementById('review-contact').value = data.contact_name || 'Dad';
   document.getElementById('review-script').value = messagesToText(scriptMsgs);
+  let draftTimer;
+  ['review-contact', 'review-script'].forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveScriptDraftNow, 3000);
+    });
+    el.addEventListener('blur', saveScriptDraftNow);
+  });
 }
 
 async function confirmScriptReview() {
   const contact = document.getElementById('review-contact').value;
-  const messages = textToMessages(document.getElementById('review-script').value, scriptMsgs);
+  const messages = onePhotoMessages(textToMessages(document.getElementById('review-script').value, scriptMsgs));
   if (!messages.length) { alert('Paste the chat first. One line per message.'); return; }
   await respond({ contact_name: contact, messages });
   renderRunning('💬', 'Recording chat simulator...', 'chat');

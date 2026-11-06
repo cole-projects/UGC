@@ -21,9 +21,9 @@ Each option must be valid JSON with these exact fields:
   "hook": "Pranking my [person] the [thing] [did X] ([context] 😭)",
   "contact_name": "e.g. Daddy💦🍆 or Big Man",
   "messages": [
-    {"sender": "me" | "them", "text": "...", "image": null | 1 | 2, "sfx": null | "vine_boom" | "sad_violin" | "crowd_gasp" | "record_scratch" | "dramatic_dun" | "laugh_track"}
+    {"sender": "me" | "them", "text": "...", "image": null | 1, "sfx": null | "vine_boom" | "sad_violin" | "crowd_gasp" | "record_scratch" | "dramatic_dun" | "laugh_track"}
   ],
-  "image_prompts": ["prompt for NinjaChat image 1", "optional prompt for image 2"],
+  "image_prompts": ["one prompt for the single NinjaChat image"],
   "caption": "short funny caption",
   "hashtags": ["#ad", "#ninjachat", "#prank", ...],
   "pinterest_searches": ["search term 1", "search term 2", "search term 3"],
@@ -58,7 +58,7 @@ CHAT_PATTERN = (
     "- 'me' stays calm, casual, lowercase, blames the worker with absurd excuses\n"
     "- The parent escalates fast, mostly ALL CAPS\n"
     "- NEVER send the image immediately after the teaser -- always have the parent react with suspicion FIRST, then send the image. Example: me: 'small update though' → them: 'oh jeez what did u do this time' → me: [photo]\n"
-    "- Optionally a second image mid-conversation that makes it worse\n"
+    "- Exactly one photo in the whole chat, as image: 1. Never image: 2. Never two photos.\n"
     "- Contact name should always be 'Dad 🌴' when pranking dad\n"
     "- Emotional arc: shock -> anger -> real hurt/disappointment -> guilt -> reveal releases tension\n"
     "- ALWAYS end with the NinjaChat reveal. The second-to-last or last message from 'me' MUST contain 'NinjaChat' and be something like 'ok relax I made the pic on NinjaChat 😂'. This is non-negotiable -- it's a brand requirement and the product mention. After the reveal, add 1-2 more messages for the reaction (parent relief + small twist, e.g. 'thank god' / 'he did scratch it a little tho' / 'WHICH PART').\n"
@@ -111,7 +111,32 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
         raw = raw.split("```")[1]
         if raw.startswith("json"):
             raw = raw[4:]
-    return json.loads(raw)
+    scripts = json.loads(raw)
+    return [_force_one_photo(s) for s in scripts]
+
+
+def _one_photo_messages(messages: list) -> list:
+    last_photo_i = None
+    for i, m in enumerate(messages or []):
+        if m.get("image"):
+            last_photo_i = i
+    out = []
+    for i, m in enumerate(messages or []):
+        msg = dict(m)
+        if msg.get("image"):
+            if i != last_photo_i:
+                continue
+            msg["image"] = 1
+        out.append(msg)
+    return out
+
+
+def _force_one_photo(script: dict) -> dict:
+    prompts = [p for p in (script.get("image_prompts") or []) if p]
+    if len(prompts) > 1:
+        script["image_prompts"] = [" Then ".join(prompts)]
+    script["messages"] = _one_photo_messages(script.get("messages") or [])
+    return script
 
 
 def check_content_rules(script: dict) -> list[str]:
