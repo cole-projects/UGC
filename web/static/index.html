@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Video Creator</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -161,6 +161,66 @@
   .here-chip { display: inline-block; font-size: 11px; padding: 3px 8px; border-radius: 4px; margin: 0 4px 4px 0; }
   .activity-line { font-size: 11px; color: #888; padding: 4px 0; line-height: 1.4; }
   .activity-line b { color: #ccc; font-weight: 600; }
+  .top-actions { display: flex; gap: 12px; margin-bottom: 16px; }
+  .download-row { display: flex; gap: 12px; margin-bottom: 20px; align-items: center; }
+
+  @media (max-width: 768px) {
+    html, body { overflow-x: hidden; }
+    body { min-height: 100dvh; }
+    .app { flex-direction: column; min-height: 100dvh; }
+    .sidebar {
+      width: 100%;
+      padding: max(12px, env(safe-area-inset-top)) 14px 10px;
+      border-right: none;
+      border-bottom: 1px solid #222;
+    }
+    .logo { margin-bottom: 10px; font-size: 16px; }
+    .stages {
+      flex-direction: row;
+      overflow-x: auto;
+      gap: 4px;
+      padding-bottom: 6px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .stage-item {
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 8px;
+      font-size: 10px;
+      white-space: nowrap;
+      min-width: 68px;
+      text-align: center;
+    }
+    .activity-box, .sidebar-actions { display: none; }
+    .presence-box { margin-top: 8px; border-top: none; padding-top: 0; }
+    .main {
+      padding: 16px 14px calc(28px + env(safe-area-inset-bottom));
+      max-width: 100%;
+      min-width: 0;
+      width: 100%;
+    }
+    .home-header { margin-bottom: 20px; }
+    .home-header h1 { font-size: 24px; }
+    .card { padding: 16px; }
+    .creator-pick { grid-template-columns: 1fr; }
+    .creator-box { padding: 28px 16px; }
+    .job-item { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+    .job-item .job-idea { overflow-wrap: anywhere; }
+    .btn { white-space: nowrap; }
+    .btn-lg { width: 100%; justify-content: center; }
+    .flex { flex-wrap: wrap; }
+    .top-actions { flex-wrap: wrap; gap: 8px; }
+    .download-row { flex-direction: column; align-items: stretch; }
+    .download-row .btn { width: 100%; justify-content: center; }
+    .source-photo-preview { max-height: 180px; }
+    .upload-zone { padding: 24px 14px; }
+    .running-state { flex-wrap: wrap; }
+    .description-box { overflow-wrap: anywhere; }
+    .section-header h2 { font-size: 20px; }
+    input, select, textarea { font-size: 16px !important; }
+    #review-script { min-height: 280px !important; }
+    #custom-search { width: 100% !important; }
+  }
 </style>
 </head>
 <body>
@@ -782,11 +842,11 @@ async function respond(data) {
 
 // ─── Renders ──────────────────────────────────────────────────────────────
 function homeBar() {
-  return `<button class="btn btn-secondary" style="margin-bottom:16px;" onclick="goHome()">← All videos</button>`;
+  return `<div class="top-actions"><button class="btn btn-secondary" onclick="goHome()">← All videos</button></div>`;
 }
 
 function backBar() {
-  return `<div class="flex gap-12" style="margin-bottom:16px;">
+  return `<div class="top-actions">
     <button class="btn btn-secondary" onclick="goBack()">← Back</button>
     <button class="btn btn-secondary" onclick="goHome()">← All videos</button>
   </div>`;
@@ -1005,11 +1065,11 @@ function renderNinjaChat(data) {
     </div>
 
     <img src="/api/jobs/${jobId}/source-photo" class="source-photo-preview" alt="Source photo" onerror="this.style.display='none'">
-    <div class="flex gap-12" style="margin-bottom: 20px;">
+    <div class="download-row">
       <a href="/api/jobs/${jobId}/source-photo" download="source.jpg">
         <button class="btn btn-secondary">⬇️ Download Source Photo</button>
       </a>
-      <span style="color:#666; font-size:13px; align-self:center;">Save this to your iPhone, then edit it in NinjaChat using the prompts below.</span>
+      <span style="color:#666; font-size:13px;">Save this to your iPhone, then edit it in NinjaChat using the prompts below.</span>
     </div>
 
     <div class="section-header" style="margin-top:8px">
