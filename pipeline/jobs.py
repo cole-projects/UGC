@@ -217,7 +217,14 @@ def load_collab(job_id: str) -> dict:
             data = json.loads(path.read_text())
         except Exception:
             data = {}
-        if data.get("collaborators"):
+        if data:
+            if not data.get("collaborators"):
+                owner = creator_name(job_id, load_job_meta(job_id).get("brief"))
+                data["collaborators"] = [{
+                    "user_id": owner,
+                    "role": "owner",
+                    "added_at": time.time(),
+                }]
             return data
     meta = load_job_meta(job_id)
     owner = creator_name(job_id, meta.get("brief"))
@@ -316,11 +323,122 @@ def remember_event(job_id: str, event: dict, actor: str | None = None):
             save_collab(job_id, data)
         return
     data = load_collab(job_id)
-    data["last_event"] = event
+    data["last_event"] = normalize_event(event) or event
     data["current_ui_step"] = stage
     if actor:
         data["current_actor_id"] = actor
     save_collab(job_id, data)
+
+
+def normalize_event(event: dict | None) -> dict | None:
+    """Old Pinterest waiting screens become the own-photo upload step."""
+    if not event:
+        return None
+    if event.get("stage") == "photo" and event.get("status") in ("waiting", "running"):
+        payload = dict(event.get("data") or {})
+        payload.pop("candidates", None)
+        payload["message"] = payload.get("message") or (
+            "Drop the source photo you'll edit in NinjaChat, then click Continue."
+        )
+        return {**event, "status": "waiting_upload", "data": payload}
+    return event
+
+
+def rebuild_waiting_event(job_id: str, meta: dict | None = None) -> dict | None:
+    """Rebuild the screen a job should open to from files on disk."""
+    job_d = job_dir(job_id)
+    meta = meta if meta is not None else load_job_meta(job_id)
+    brief = meta.get("brief") or {}
+    script = meta.get("script") or {}
+    status = _load_status().get(job_id, {})
+    if (job_d / "post" / "final.mp4").exists() or status.get("post") == "done":
+        captions = ""
+        caps = job_d / "post" / "captions.md"
+        if caps.exists():
+            captions = caps.read_text()
+        return {
+            "type": "stage_update",
+            "stage": "complete",
+            "status": "done",
+            "data": {
+                "job_id": job_id,
+                "video_path": str(job_d / "post" / "final.mp4"),
+                "captions": captions,
+            },
+        }
+    if status.get("assemble") == "done":
+        return {"type": "stage_update", "stage": "post", "status": "running", "data": {}}
+    if status.get("chat") == "done":
+        return {"type": "stage_update", "stage": "assembly", "status": "running", "data": {}}
+    if status.get("ninjachat") == "done":
+        person = (brief.get("person") or "").strip()
+        contact = script.get("contact_name") or (person.capitalize() if person else "Contact")
+        return {
+            "type": "stage_update",
+            "stage": "script_review",
+            "status": "waiting",
+            "data": {
+                "contact_name": contact,
+                "messages": script.get("messages") or [],
+                "ai_image_count": len(uploaded_slots(job_id)),
+            },
+        }
+    if status.get("source_photo") == "done":
+        return {
+            "type": "stage_update",
+            "stage": "ninjachat",
+            "status": "waiting",
+            "data": {
+                "image_prompts": script.get("image_prompts") or [],
+                "source_photo": str(job_d / "source.jpg"),
+                "job_id": job_id,
+                "ai_slots": uploaded_slots(job_id),
+                "has_recording": has_recording_file(job_id),
+            },
+        }
+    if status.get("scripts") == "done":
+        return {
+            "type": "stage_update",
+            "stage": "photo",
+            "status": "waiting_upload",
+            "data": {
+                "message": "Drop the source photo you'll edit in NinjaChat, then click Continue."
+            },
+        }
+    scripts = meta.get("scripts") or []
+    if scripts:
+        return {
+            "type": "stage_update",
+            "stage": "scripts",
+            "status": "waiting",
+            "data": {"scripts": scripts},
+        }
+    return {
+        "type": "stage_update",
+        "stage": "scripts",
+        "status": "running",
+        "data": {},
+    }
+
+
+def waiting_event(job_id: str, meta: dict | None = None, collab: dict | None = None) -> dict | None:
+    data = collab if collab is not None else load_collab(job_id)
+    raw = data.get("last_event")
+    event = normalize_event(raw)
+    changed = False
+    if not event:
+        event = rebuild_waiting_event(job_id, meta)
+        changed = bool(event)
+    elif raw and (
+        event.get("status") != raw.get("status")
+        or "candidates" in (raw.get("data") or {})
+    ):
+        changed = True
+    if changed and event:
+        data["last_event"] = event
+        data["current_ui_step"] = event.get("stage")
+        save_collab(job_id, data)
+    return attach_uploaded_files(job_id, event)
 
 
 def append_activity(job_id: str, actor: str, action: str, stage: str, summary: str = "") -> dict:
