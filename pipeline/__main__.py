@@ -8,7 +8,6 @@ from typing import Optional
 from . import config as cfg
 from . import jobs
 from . import draft
-from . import photo
 from . import ninjachat
 from . import simulator
 from . import assemble
@@ -23,7 +22,7 @@ def new(
     format: str = typer.Option("home_project", help="Format name from config/formats.yaml"),
     person: str = typer.Option(..., help="Who is being pranked, e.g. 'dad'"),
     idea: str = typer.Option(..., help="The prank idea"),
-    photo_path: Optional[Path] = typer.Option(None, help="Use this image as source photo (skip Pinterest search)"),
+    photo_path: Optional[Path] = typer.Option(None, help="Use this image as source photo"),
 ):
     """Create a new video job from a brief."""
     job_id = jobs.new_job("Cole")
@@ -85,18 +84,9 @@ def new(
                 print(f"Found existing source.jpg: {manual_src}")
                 src = manual_src
             else:
-                print("\nSearching Pinterest for source photo options...")
-                candidates = photo.search_pinterest(
-                    chosen.get("pinterest_searches", []),
-                    chosen.get("photo_description", ""),
-                    job_d,
-                )
-                if candidates:
-                    src = photo.pick_photo(candidates, job_d)
-                else:
-                    print("No candidates found. Drop your source.jpg in the job folder.")
-                    input("Press Enter when ready...")
-                    src = job_d / "source.jpg"
+                print("Drop your source.jpg in the job folder.")
+                input("Press Enter when ready...")
+                src = job_d / "source.jpg"
 
         jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "source_photo": str(src)})
         jobs.mark(job_id, "source_photo", "done")

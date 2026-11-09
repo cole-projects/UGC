@@ -69,13 +69,14 @@ def _job_snapshot(job_id: str) -> dict:
     if jobs.STATUS_FILE.exists():
         status_data = json.loads(jobs.STATUS_FILE.read_text()).get(job_id, {})
     ai_slots = jobs.uploaded_slots(job_id)
-    last_event = jobs.attach_uploaded_files(job_id, collab.get("last_event"))
+    last_event = jobs.waiting_event(job_id, meta=meta, collab=collab)
     live = _get_runner(job_id)
     if live and live.current_event:
-        if live.current_event.get("status") == "running":
-            last_event = live.current_event
+        live_event = jobs.normalize_event(live.current_event) or live.current_event
+        if live_event.get("status") == "running":
+            last_event = live_event
         else:
-            last_event = jobs.attach_uploaded_files(job_id, live.current_event)
+            last_event = jobs.attach_uploaded_files(job_id, live_event)
     return {
         "job_id": job_id,
         "meta": meta,
@@ -246,16 +247,6 @@ async def get_activity(job_id: str):
     return {"activity": jobs.read_activity(job_id)}
 
 
-@app.post("/api/jobs/{job_id}/photo-search")
-async def photo_search(job_id: str, request: Request):
-    data = await request.json()
-    term = data.get("term", "")
-    job_d = jobs.job_dir(job_id)
-    from pipeline import photo
-    candidates = photo.search_pinterest([term], term, job_d)
-    return {"candidates": candidates}
-
-
 @app.post("/api/jobs/{job_id}/script-draft")
 async def save_script_draft(job_id: str, request: Request):
     if not (jobs.job_dir(job_id) / "meta.json").exists():
@@ -276,7 +267,7 @@ async def respond(job_id: str, request: Request):
         raise HTTPException(404, "Job not found")
     data = await request.json()
     if data.get("action") != "back" and not runner.is_waiting():
-        if data.get("skip") or data.get("choice") is not None:
+        if data.get("skip") or data.get("choice") is not None or data.get("done"):
             runner.send_response(data)
             return {"ok": True, "queued": True}
         return {"ok": True, "ignored": True}

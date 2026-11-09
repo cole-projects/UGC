@@ -25,22 +25,16 @@ Each option must be valid JSON with these exact fields:
   ],
   "image_prompts": ["one prompt for the single NinjaChat image"],
   "caption": "short funny caption",
-  "hashtags": ["#ad", "#ninjachat", "#prank", ...],
-  "pinterest_searches": ["search term 1", "search term 2", "search term 3"],
-  "photo_description": "one line describing the ideal source photo"
+  "hashtags": ["#ad", "#ninjachat", "#prank", ...]
 }
 
-PINTEREST_SEARCH_RULES:
-- CRITICAL: The source photo is the REAL thing -- what the situation actually looks like BEFORE the prank edit.
-- For HOME PROJECT pranks (pool, painter, windows): source = the space BEFORE the work (empty backyard, plain kitchen, normal house front). NinjaChat adds the fake result.
-- For GIFT PRANKS (fake car, fake purchase): source = the REAL gift being given (the actual truck, the actual item). NinjaChat REPLACES it with the fake item shown to the parent.
-  Example: "I got dad a Prius but it's really a truck" → source photo = truck in driveway, NinjaChat prompt = "replace this truck with a white Toyota Prius with a red bow"
-- For TATTOO/HAIR/BODY pranks: source = the person's clean body part. NinjaChat adds the fake change.
-- Pinterest search terms must match the SOURCE (the real thing), never the prank outcome.
-- For gift pranks: search for the REAL item ("pickup truck parked driveway", "ford f150 suburban street")
-- For home project pranks: search for the SPACE before work ("empty backyard patio", "plain white kitchen walls")
-- NEVER search for the fake item (the Prius, the tattoo sleeve, the red ceiling)
-}
+SOURCE PHOTO:
+The user uploads their own source photo. image_prompts must edit THAT real photo.
+- HOME PROJECT pranks: source is the space BEFORE the work. Prompt adds the fake result.
+- GIFT PRANKS: source is the REAL item. Prompt replaces it with the fake item.
+  Example: truck in driveway → "replace this truck with a white Toyota Prius with a red bow"
+- TATTOO/HAIR/BODY: source is the clean body part. Prompt adds the fake change.
+Never write a prompt that assumes the fake outcome is already in the photo.
 """
 
 HOOK_PATTERN = (
@@ -250,10 +244,6 @@ def print_scripts(scripts: list[dict]):
         print(f"\nImage prompts:")
         for j, p in enumerate(s.get("image_prompts", []), 1):
             print(f"  {j}. {p}")
-        print(f"\nPinterest searches:")
-        for term in s.get("pinterest_searches", []):
-            print(f"  - {term}")
-        print(f"Photo: {s.get('photo_description', '')}")
         print(f"\nMessages ({len(s['messages'])}):")
         for m in s["messages"]:
             tag = "[IMG]" if m.get("image") else ""

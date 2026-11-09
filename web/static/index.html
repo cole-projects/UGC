@@ -70,15 +70,6 @@
   .script-messages .msg.me { color: #a5b4fc; }
   .script-messages .msg.them { color: #9ca3af; }
 
-  /* Photo grid */
-  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .photo-card { position: relative; border-radius: 8px; overflow: hidden; cursor: pointer; border: 2px solid transparent; transition: all 0.2s; aspect-ratio: 4/3; }
-  .photo-card:hover { border-color: #6366f1; transform: scale(1.02); }
-  .photo-card.selected { border-color: #6366f1; }
-  .photo-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .photo-card .num { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.7); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 4px; }
-  .photo-card.selected::after { content: '✓'; position: absolute; top: 6px; right: 6px; background: #6366f1; color: white; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; }
-
   /* NinjaChat upload */
   .ninjachat-prompts { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
   .prompt-box { background: #0a0a0a; border: 1px solid #333; border-radius: 8px; padding: 14px 16px; }
@@ -180,7 +171,7 @@
 
   /* Job list */
   .job-list { display: flex; flex-direction: column; gap: 8px; }
-  .job-item { padding: 12px 16px; background: #111; border: 1px solid #222; border-radius: 8px; cursor: pointer; transition: all 0.2s; display: flex; justify-content: space-between; align-items: center; }
+  .job-item { padding: 12px 16px; background: #111; border: 1px solid #222; border-radius: 8px; cursor: pointer; transition: all 0.2s; display: flex; justify-content: space-between; align-items: center; color: inherit; text-decoration: none; min-height: 56px; touch-action: manipulation; -webkit-tap-highlight-color: rgba(99,102,241,0.28); }
   .job-item:hover { border-color: #444; }
   .job-item .job-idea { font-size: 14px; font-weight: 500; }
   .job-item .job-meta { font-size: 12px; color: #666; }
@@ -328,7 +319,6 @@ let liveRetry = 0;
 let liveReconnectTimer = null;
 let currentStage = null;
 let selectedScript = null;
-let selectedPhoto = null;
 let uploadedImages = {};
 let currentUiStage = null;
 let currentUiStatus = null;
@@ -340,6 +330,7 @@ let lastPresence = [];
 let lastAiSlots = [];
 let lastHasSource = false;
 let lastHasRecording = false;
+let navSeq = 0;
 
 // ─── Routing ───────────────────────────────────────────────────────────────
 async function init() {
@@ -350,6 +341,19 @@ async function init() {
   } else {
     renderHome();
   }
+}
+
+function resetJobView() {
+  selectedScript = null;
+  uploadedImages = {};
+  currentUiStage = null;
+  currentUiStatus = null;
+  lastActivity = [];
+  lastPresence = [];
+  lastAiSlots = [];
+  lastHasSource = false;
+  lastHasRecording = false;
+  showIncomingFiles._key = null;
 }
 
 async function setWho(who) {
@@ -369,14 +373,12 @@ async function deleteJob(id) {
 }
 
 function goHome() {
+  navSeq += 1;
   stopPresence();
   stopFileSync();
   disconnectLive();
   jobId = null;
-  currentUiStage = null;
-  currentUiStatus = null;
-  lastActivity = [];
-  lastPresence = [];
+  resetJobView();
   history.pushState({}, '', '/');
   renderHome();
   resetSidebar();
@@ -385,6 +387,7 @@ function goHome() {
 
 // ─── Home ──────────────────────────────────────────────────────────────────
 async function renderHome() {
+  resetJobView();
   const jobs = await fetch('/api/jobs').then(r => r.json()).catch(() => []);
 
   document.getElementById('main').innerHTML = `
@@ -407,7 +410,7 @@ async function renderHome() {
       </div>
       <div class="job-list">
         ${jobs.map(j => `
-          <div class="job-item" data-creator="${j.created_by || 'Cole'}" onclick="openJob('${j.job_id}')">
+          <a class="job-item" href="/jobs/${j.job_id}" data-creator="${j.created_by || 'Cole'}" onclick="return openJob('${j.job_id}', event)">
             <div style="flex:1;min-width:0;">
               <div class="job-idea">${j.idea || 'No idea set'}</div>
               <div class="job-meta">Pranked: ${j.person || '—'} · ID: ${j.job_id}${j.here && j.here.length ? ` · In job: ${j.here.join(', ')}` : ''}${j.current_ui_step && !j.has_video ? ` · Step: ${j.current_ui_step}` : ''}</div>
@@ -415,9 +418,9 @@ async function renderHome() {
             <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
               <span class="creator-badge ${j.created_by === 'Ran' ? 'creator-ran' : 'creator-cole'}">${j.created_by || 'Cole'} #${j.creator_number || 1}</span>
               ${j.has_video ? '<span class="done-badge">✓ Done</span>' : '<span class="active-badge">In progress</span>'}
-              <button onclick="event.stopPropagation();deleteJob('${j.job_id}')" style="background:#3f1515;color:#f87171;border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px;">Delete</button>
+              <button onclick="event.preventDefault();event.stopPropagation();deleteJob('${j.job_id}')" style="background:#3f1515;color:#f87171;border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px;">Delete</button>
             </div>
-          </div>
+          </a>
         `).join('')}
       </div>
     </div>` : ''}
@@ -543,38 +546,106 @@ async function startJob() {
   setStageActive('scripts');
 }
 
-async function openJob(id) {
+async function openJob(id, evt) {
+  if (evt) {
+    evt.preventDefault();
+    evt.stopPropagation();
+  }
+  id = String(id || '').match(/\d+/)?.[0] || '';
+  if (!id) return false;
+  const seq = ++navSeq;
+  stopPresence();
+  stopFileSync();
+  disconnectLive();
+  resetJobView();
   jobId = id;
   history.pushState({}, '', `/jobs/${id}`);
-  const joined = await fetch(`/api/jobs/${id}/join`, { method: 'POST' }).then(r => r.json()).catch(() => null);
-  const state = joined && joined.job_id ? joined : await fetch(`/api/jobs/${id}/state`).then(r => r.json()).catch(() => null);
-  if (state) applyCollabState(state);
-  connectLive(id);
-  startPresence();
-  startFileSync();
+  renderRunning('📂', 'Opening this video...', 'resume');
 
-  if (!state) return;
+  try {
+    const joinRes = await fetch(`/api/jobs/${id}/join`, { method: 'POST' });
+    if (seq !== navSeq) return false;
+    if (!joinRes.ok) {
+      throw new Error(joinRes.status === 404
+        ? 'This job is gone. It may have been deleted.'
+        : 'Could not open this job. Tap it again.');
+    }
+    const joined = await joinRes.json();
+    if (seq !== navSeq) return false;
+    const state = joined && joined.job_id
+      ? joined
+      : await fetch(`/api/jobs/${id}/state`).then(r => r.json());
+    if (seq !== navSeq) return false;
+    if (!state || !state.job_id) throw new Error('Could not load this job. Tap it again.');
+    applyCollabState(state);
+    connectLive(id);
+    startPresence();
+    startFileSync();
 
-  const done = Object.entries(state.status || {})
-    .filter(([, v]) => v === 'done').map(([k]) => k);
-  const stageMap = { scripts: 'scripts', source_photo: 'photo', ninjachat: 'ninjachat', chat: 'chat', assemble: 'assembly', post: 'complete' };
-  setStageDone(done.map(k => stageMap[k]).filter(Boolean));
+    const done = Object.entries(state.status || {})
+      .filter(([, v]) => v === 'done').map(([k]) => k);
+    const stageMap = { scripts: 'scripts', source_photo: 'photo', ninjachat: 'ninjachat', chat: 'chat', assemble: 'assembly', post: 'complete' };
+    setStageDone(done.map(k => stageMap[k]).filter(Boolean));
 
-  if (state.has_video) {
-    const caps = await fetch(`/api/jobs/${id}/captions`).then(r => r.json()).catch(() => ({captions: ''}));
-    setStageDone(['brief','scripts','photo','ninjachat','chat','assembly','complete']);
-    renderComplete({ video_path: '', captions: caps.captions, job_id: id });
-    return;
+    if (state.has_video) {
+      const caps = await fetch(`/api/jobs/${id}/captions`).then(r => r.json()).catch(() => ({captions: ''}));
+      if (seq !== navSeq) return false;
+      setStageDone(['brief','scripts','photo','ninjachat','chat','assembly','complete']);
+      renderComplete({ video_path: '', captions: caps.captions, job_id: id });
+      return false;
+    }
+
+    showSavedStep(state);
+    fetch(`/api/jobs/${id}/resume`, { method: 'POST' }).catch(() => {});
+  } catch (err) {
+    if (seq !== navSeq) return false;
+    renderError(err.message || 'Could not open this job.');
   }
+  return false;
+}
 
-  showSavedStep(state);
-  await fetch(`/api/jobs/${id}/resume`, { method: 'POST' });
+function eventFromState(state) {
+  const status = state.status || {};
+  const meta = state.meta || {};
+  const script = meta.script || {};
+  if (status.ninjachat === 'done' && status.chat !== 'done') {
+    return {
+      type: 'stage_update', stage: 'script_review', status: 'waiting',
+      data: {
+        contact_name: script.contact_name || '',
+        messages: script.messages || [],
+        ai_image_count: (state.ai_slots || []).length,
+      },
+    };
+  }
+  if (status.source_photo === 'done' && status.ninjachat !== 'done') {
+    return {
+      type: 'stage_update', stage: 'ninjachat', status: 'waiting',
+      data: {
+        image_prompts: script.image_prompts || [],
+        job_id: state.job_id,
+        ai_slots: state.ai_slots || [],
+        has_recording: state.has_recording,
+      },
+    };
+  }
+  if (status.scripts === 'done') {
+    return {
+      type: 'stage_update', stage: 'photo', status: 'waiting_upload',
+      data: { message: 'Drop the source photo you\'ll edit in NinjaChat, then click Continue.' },
+    };
+  }
+  if ((meta.scripts || []).length) {
+    return { type: 'stage_update', stage: 'scripts', status: 'waiting', data: { scripts: meta.scripts } };
+  }
+  return null;
 }
 
 function showSavedStep(state) {
   if (!state) return;
-  if (state.last_event) {
-    handleEvent(state.last_event);
+  const event = state.last_event || eventFromState(state);
+  if (event) {
+    handleEvent(event, true);
     (state.ai_slots || []).forEach(slot => markImageSlot(slot, `image${slot}.png`));
     if (state.has_recording) {
       lastHasRecording = true;
@@ -583,11 +654,13 @@ function showSavedStep(state) {
       const nameEl = document.getElementById('recording-name');
       if (nameEl && !nameEl.textContent) nameEl.textContent = 'Recording already uploaded';
     }
+    if (state.has_source_photo) {
+      lastHasSource = true;
+      showSourcePhoto();
+    }
     return;
   }
-  if (stuckOnResume()) {
-    renderRunning('⏩', 'Resuming job from last completed step...', 'resume');
-  }
+  renderRunning('⏩', 'Resuming job from last completed step...', 'resume');
 }
 
 function stuckOnResume() {
@@ -766,7 +839,7 @@ function markImageSlot(slot, label) {
   uploadedImages[slot] = true;
 }
 
-function handleEvent(event) {
+function handleEvent(event, force) {
   const { type, stage, status, data } = event;
   console.log('Event:', event);
   if (type === 'presence') {
@@ -781,7 +854,7 @@ function handleEvent(event) {
   }
   if (type === 'state') {
     applyCollabState(data);
-    if (data.last_event && (stuckOnResume() || !currentUiStage)) showSavedStep(data);
+    if (force || stuckOnResume() || !currentUiStage) showSavedStep(data);
     return;
   }
   if (type === 'artifact') {
@@ -805,7 +878,7 @@ function handleEvent(event) {
     }
     return;
   }
-  if ((status === 'waiting' || status === 'waiting_upload') && stage === currentUiStage && status === currentUiStatus) {
+  if (!force && (status === 'waiting' || status === 'waiting_upload') && stage === currentUiStage && status === currentUiStatus) {
     return;
   }
   if (status === 'waiting' || status === 'waiting_upload' || status === 'running' || (stage === 'complete' && status === 'done')) {
@@ -833,22 +906,13 @@ function handleEvent(event) {
     setStageDone(['brief', 'scripts']);
     return;
   }
-  if (stage === 'photo' && status === 'running') {
-    renderRunning('📸', 'Searching Pinterest for photos...', 'photo');
-    setStageActive('photo');
-    return;
-  }
-  if (stage === 'photo' && status === 'waiting') {
-    renderPhotoPicker(data.candidates, data.photo_description);
-    setStageWaiting('photo');
+  if (stage === 'photo' && (status === 'running' || status === 'waiting' || status === 'waiting_upload')) {
+    if (!force && currentUiStage === 'photo' && document.getElementById('continue-photo')) return;
+    showSourceUpload(data.message || 'Drop the source photo you\'ll edit in NinjaChat.');
     return;
   }
   if (stage === 'photo' && status === 'done') {
     setStageDone(['photo']);
-    return;
-  }
-  if (stage === 'photo' && status === 'waiting_upload') {
-    showSourceUpload(data.message || 'Drop your source photo here.');
     return;
   }
   if (stage === 'ninjachat' && status === 'waiting') {
@@ -989,84 +1053,7 @@ async function confirmScript() {
   document.getElementById('confirm-script').disabled = true;
   document.getElementById('confirm-script').textContent = 'Confirming...';
   await respond({ choice: selectedScript });
-  renderRunning('📸', 'Searching Pinterest for source photos...', 'photo');
-  setStageActive('photo');
-}
-
-function renderPhotoPicker(candidates, description) {
-  const cards = candidates.map((c, i) => `
-    <div class="photo-card" id="photo-${i}" onclick="selectPhoto(${i})">
-      <img src="${c.thumbnail || c.url}" alt="${c.title || ''}" onerror="this.style.display='none'">
-      <div class="num">${i + 1}</div>
-    </div>
-  `).join('');
-
-  document.getElementById('main').innerHTML = `
-    ${backBar()}
-    <div class="section-header">
-      <h2>Pick a Source Photo</h2>
-      <p>${description || 'Choose the best photo to edit in NinjaChat.'}</p>
-    </div>
-    <div class="photo-grid">${cards}</div>
-    <div class="flex gap-12 mt-16" style="flex-wrap:wrap;align-items:center;">
-      <button class="btn btn-primary" id="confirm-photo" onclick="confirmPhoto()" disabled>
-        Use This Photo →
-      </button>
-      <button class="btn btn-secondary" onclick="skipPhoto()">
-        Use My Own Photo
-      </button>
-      <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
-        <input id="custom-search" type="text" placeholder="Search again..." style="background:#0a0a0a;border:1px solid #333;border-radius:8px;padding:9px 14px;color:#f0f0f0;font-size:14px;outline:none;width:220px;" onkeydown="if(event.key==='Enter')retrySearch()">
-        <button class="btn btn-secondary" onclick="retrySearch()">🔍 Search</button>
-      </div>
-    </div>
-    <div class="upload-zone" style="margin-top:20px" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handlePickerOwnDrop(event)">
-      <div class="upload-icon">📁</div>
-      <div class="upload-label">Or drop your own source photo here / click to browse</div>
-      <div class="upload-name" id="source-upload-name"></div>
-      <input type="file" accept="image/*" onchange="handlePickerOwnInput(this)">
-    </div>
-  `;
-}
-
-function selectPhoto(i) {
-  selectedPhoto = i;
-  document.querySelectorAll('.photo-card').forEach((c, idx) => {
-    c.classList.toggle('selected', idx === i);
-  });
-  document.getElementById('confirm-photo').disabled = false;
-}
-
-async function confirmPhoto() {
-  if (selectedPhoto === null) return;
-  const btn = document.getElementById('confirm-photo');
-  if (btn) btn.disabled = true;
-  await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
-  const res = await fetch(`/api/jobs/${jobId}/respond`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ choice: selectedPhoto }),
-  });
-  if (!res.ok && btn) btn.disabled = false;
-}
-
-async function retrySearch() {
-  const term = document.getElementById('custom-search').value.trim();
-  if (!term) return;
-  document.getElementById('main').innerHTML = `
-    <div class="running-state"><div class="spinner"></div><p>📸 Searching for "${term}"...</p></div>
-  `;
-  const res = await fetch(`/api/jobs/${jobId}/photo-search`, {
-    method: 'POST',
-    headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ term })
-  }).then(r => r.json());
-  if (res.candidates && res.candidates.length > 0) {
-    selectedPhoto = null;
-    renderPhotoPicker(res.candidates, term);
-  } else {
-    document.getElementById('main').innerHTML += `<div class="description-box" style="color:#f87171">No results for "${term}". Try different words.</div>`;
-  }
+  showSourceUpload('Drop the source photo you\'ll edit in NinjaChat.');
 }
 
 function showSourceUpload(msg) {
@@ -1091,42 +1078,6 @@ function showSourceUpload(msg) {
     if (btn) btn.disabled = false;
   }
   setStageWaiting('photo');
-}
-
-async function skipPhoto() {
-  showSourceUpload('Drop your source photo here.');
-  await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
-  let res = await fetch(`/api/jobs/${jobId}/respond`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ skip: true }),
-  });
-  if (res.status === 404) {
-    await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
-    await fetch(`/api/jobs/${jobId}/respond`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ skip: true }),
-    });
-  }
-}
-
-async function handlePickerOwnDrop(event) {
-  event.preventDefault();
-  event.currentTarget.classList.remove('drag-over');
-  const file = event.dataTransfer.files[0];
-  if (file) await uploadOwnFromPicker(file);
-}
-
-async function handlePickerOwnInput(input) {
-  const file = input.files[0];
-  if (file) await uploadOwnFromPicker(file);
-}
-
-async function uploadOwnFromPicker(file) {
-  await uploadSourcePhoto(file);
-  lastHasSource = true;
-  await skipPhoto();
 }
 
 const celebrateAt = {};

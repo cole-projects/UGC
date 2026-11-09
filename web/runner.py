@@ -106,7 +106,7 @@ class JobRunner:
     def _pipeline(self, brief: dict):
         import sys
         sys.path.insert(0, str(ROOT))
-        from pipeline import config as cfg, jobs, draft, photo, simulator, assemble, post
+        from pipeline import config as cfg, jobs, draft, simulator, assemble, post
         import asyncio as aio
 
         job_id = self.job_id
@@ -169,47 +169,22 @@ class JobRunner:
             src = Path(meta.get("source_photo", job_d / "source.jpg"))
             self.emit("stage_update", "photo", "done", {"path": str(src)})
         else:
-            self.emit("stage_update", "photo", "running")
             src = job_d / "source.jpg"
             meta = jobs.load_job_meta(job_id)
             reopen_photo = meta.pop("reopen_stage", None) == "source_photo"
             if reopen_photo:
                 jobs.save_job_meta(job_id, meta)
             if (not src.exists()) or reopen_photo:
-                candidates = []
-                try:
-                    candidates = photo.search_pinterest(
-                        chosen.get("pinterest_searches", []),
-                        chosen.get("photo_description", ""),
-                        job_d,
-                    )
-                except Exception:
-                    candidates = []
-                if candidates:
-                    self.emit("stage_update", "photo", "waiting", {
-                        "candidates": candidates,
-                        "photo_description": chosen.get("photo_description", "")
-                    })
-                    response = self.wait_for_response()
-                    if response.get("skip"):
-                        if not src.exists():
-                            self.emit("stage_update", "photo", "waiting_upload", {})
-                            self.wait_for_response()
-                    else:
-                        selected = candidates[int(response["choice"])]
-                        download_url = selected.get("thumbnail") or selected.get("url")
-                        try:
-                            photo._download_image(download_url, src)
-                        except Exception:
-                            self.emit("stage_update", "photo", "waiting_upload", {
-                                "message": "Pinterest blocked the download. Drop any photo and click Continue."
-                            })
-                            self.wait_for_response()
-                else:
-                    self.emit("stage_update", "photo", "waiting_upload", {
-                        "message": "No Pinterest photos found. Drop your own source photo and click Continue."
-                    })
+                self.emit("stage_update", "photo", "waiting_upload", {
+                    "message": "Drop the source photo you'll edit in NinjaChat, then click Continue."
+                })
+                while True:
                     self.wait_for_response()
+                    if src.exists():
+                        break
+                    self.emit("stage_update", "photo", "waiting_upload", {
+                        "message": "Drop a photo first, then click Continue."
+                    })
 
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "source_photo": str(src)})
             jobs.mark(job_id, "source_photo", "done")
