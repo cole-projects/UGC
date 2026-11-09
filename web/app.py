@@ -105,14 +105,21 @@ def _note(job_id: str, actor: str, action: str, stage: str, summary: str = "", e
     return line
 
 
+def _page() -> HTMLResponse:
+    return HTMLResponse(
+        (STATIC / "index.html").read_text(),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
-    return (STATIC / "index.html").read_text()
+    return _page()
 
 
 @app.get("/jobs/{job_id}", response_class=HTMLResponse)
 async def job_page(job_id: str):
-    return (STATIC / "index.html").read_text()
+    return _page()
 
 
 @app.get("/api/me")
