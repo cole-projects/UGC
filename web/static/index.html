@@ -1082,11 +1082,64 @@ function showSourceUpload(msg) {
 
 const celebrateAt = {};
 const CONFETTI_COLORS = ['#4ade80', '#6366f1', '#a78bfa', '#fbbf24', '#f472b6', '#22d3ee'];
+let uploadAudioCtx = null;
+
+function getUploadAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!uploadAudioCtx) uploadAudioCtx = new Ctx();
+  if (uploadAudioCtx.state === 'suspended') uploadAudioCtx.resume();
+  return uploadAudioCtx;
+}
+
+document.addEventListener('pointerdown', () => getUploadAudio(), { once: true });
+
+function strikeMallet(ctx, dest, t, freq, dur, peak) {
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(freq * 6, t);
+  filter.Q.value = 0.7;
+  filter.connect(dest);
+
+  const partials = [
+    { type: 'sine', ratio: 1, gain: 1, decay: dur },
+    { type: 'triangle', ratio: 2, gain: 0.22, decay: dur * 0.4 },
+    { type: 'sine', ratio: 3, gain: 0.08, decay: dur * 0.28 },
+  ];
+  partials.forEach(({ type, ratio, gain, decay }) => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq * ratio, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * gain), t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    osc.connect(g);
+    g.connect(filter);
+    osc.start(t);
+    osc.stop(t + decay + 0.03);
+  });
+}
+
+function playUploadChime() {
+  try {
+    const ctx = getUploadAudio();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + 0.01;
+    const master = ctx.createGain();
+    master.gain.value = 0.22;
+    master.connect(ctx.destination);
+    // Duolingo-style xylophone: two bright notes going up a fourth (B5 → E6)
+    strikeMallet(ctx, master, t0, 987.77, 0.2, 0.55);
+    strikeMallet(ctx, master, t0 + 0.11, 1318.51, 0.42, 0.72);
+  } catch (_) {}
+}
 
 function celebrateUpload(anchor, key) {
   const now = Date.now();
   if (key && celebrateAt[key] && now - celebrateAt[key] < 1200) return;
   if (key) celebrateAt[key] = now;
+  playUploadChime();
   const host = anchor && anchor.appendChild ? anchor : document.getElementById('main');
   if (!host) return;
   const burst = document.createElement('div');
