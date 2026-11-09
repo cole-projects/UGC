@@ -276,6 +276,9 @@ async def respond(job_id: str, request: Request):
         raise HTTPException(404, "Job not found")
     data = await request.json()
     if data.get("action") != "back" and not runner.is_waiting():
+        if data.get("skip") or data.get("choice") is not None:
+            runner.send_response(data)
+            return {"ok": True, "queued": True}
         return {"ok": True, "ignored": True}
     who = actor_name(request)
     stage = jobs.load_collab(job_id).get("current_ui_step") or ""

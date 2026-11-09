@@ -331,6 +331,7 @@ let selectedScript = null;
 let selectedPhoto = null;
 let uploadedImages = {};
 let currentUiStage = null;
+let currentUiStatus = null;
 let whoAmI = localStorage.getItem('creator') || '';
 let presenceTimer = null;
 let fileSyncTimer = null;
@@ -372,6 +373,8 @@ function goHome() {
   stopFileSync();
   disconnectLive();
   jobId = null;
+  currentUiStage = null;
+  currentUiStatus = null;
   lastActivity = [];
   lastPresence = [];
   history.pushState({}, '', '/');
@@ -802,11 +805,12 @@ function handleEvent(event) {
     }
     return;
   }
-  if ((status === 'waiting' || status === 'waiting_upload') && stage === currentUiStage) {
+  if ((status === 'waiting' || status === 'waiting_upload') && stage === currentUiStage && status === currentUiStatus) {
     return;
   }
   if (status === 'waiting' || status === 'waiting_upload' || status === 'running' || (stage === 'complete' && status === 'done')) {
     currentUiStage = stage;
+    currentUiStatus = status;
   }
 
   if (type === 'error') {
@@ -1035,6 +1039,12 @@ function renderPhotoPicker(candidates, description) {
         <button class="btn btn-secondary" onclick="retrySearch()">🔍 Search</button>
       </div>
     </div>
+    <div class="upload-zone" style="margin-top:20px" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handlePickerOwnDrop(event)">
+      <div class="upload-icon">📁</div>
+      <div class="upload-label">Or drop your own source photo here / click to browse</div>
+      <div class="upload-name" id="source-upload-name"></div>
+      <input type="file" accept="image/*" onchange="handlePickerOwnInput(this)">
+    </div>
   `;
 }
 
@@ -1048,9 +1058,15 @@ function selectPhoto(i) {
 
 async function confirmPhoto() {
   if (selectedPhoto === null) return;
-  document.getElementById('confirm-photo').disabled = true;
-  await respond({ choice: selectedPhoto });
-  setStageDone(['photo']);
+  const btn = document.getElementById('confirm-photo');
+  if (btn) btn.disabled = true;
+  await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
+  const res = await fetch(`/api/jobs/${jobId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ choice: selectedPhoto }),
+  });
+  if (!res.ok && btn) btn.disabled = false;
 }
 
 async function retrySearch() {
@@ -1073,8 +1089,38 @@ async function retrySearch() {
 }
 
 async function skipPhoto() {
-  await respond({ skip: true });
-  // waiting_upload event will render the upload panel
+  await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
+  let res = await fetch(`/api/jobs/${jobId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ skip: true }),
+  });
+  if (res.status === 404) {
+    await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
+    res = await fetch(`/api/jobs/${jobId}/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ skip: true }),
+    });
+  }
+}
+
+async function handlePickerOwnDrop(event) {
+  event.preventDefault();
+  event.currentTarget.classList.remove('drag-over');
+  const file = event.dataTransfer.files[0];
+  if (file) await uploadOwnFromPicker(file);
+}
+
+async function handlePickerOwnInput(input) {
+  const file = input.files[0];
+  if (file) await uploadOwnFromPicker(file);
+}
+
+async function uploadOwnFromPicker(file) {
+  await uploadSourcePhoto(file);
+  await skipPhoto();
+  await respond({ done: true });
 }
 
 const celebrateAt = {};
