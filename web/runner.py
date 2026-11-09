@@ -298,7 +298,10 @@ class JobRunner:
         # ── Stage 5: Post package ────────────────────────────────────────
         if not jobs.is_done(job_id, "post"):
             self.emit("stage_update", "post", "running")
-            post.build_package(job_d, chosen)
+            meta = jobs.load_job_meta(job_id)
+            final_script = meta.get("script") or chosen
+            post.build_package(job_d, final_script, brief=meta.get("brief") or brief)
+            jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": final_script})
             jobs.mark(job_id, "post", "done")
 
         captions_path = job_d / "post" / "captions.md"

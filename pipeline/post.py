@@ -6,11 +6,16 @@ import shutil
 PARTNERSHIP_REMINDER = "REMINDER: Turn on the paid partnership / branded content toggle when posting.\n\n"
 
 
-def build_package(job_dir: Path, script: dict):
+def build_package(job_dir: Path, script: dict, brief: dict | None = None):
     post_dir = job_dir / "post"
     post_dir.mkdir(exist_ok=True)
 
-    hook = script["hook"]
+    from . import draft
+    fresh = draft.captions_for_final(script, brief)
+    script["caption"] = fresh["caption"]
+    script["hashtags"] = fresh["hashtags"]
+
+    hook = script.get("hook") or ""
     caption = script["caption"]
     hashtags = " ".join(script["hashtags"])
 

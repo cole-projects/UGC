@@ -150,7 +150,10 @@ def new(
     # Stage 5: Post package
     if not jobs.is_done(job_id, "post"):
         jobs.mark(job_id, "post", "in_progress")
-        post.build_package(job_d, chosen)
+        meta = jobs.load_job_meta(job_id)
+        final_script = meta.get("script") or chosen
+        post.build_package(job_d, final_script, brief=meta.get("brief"))
+        jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": final_script})
         jobs.mark(job_id, "post", "done")
 
     print(f"\nDone! Job {job_id} complete.")

@@ -139,6 +139,66 @@ def _force_one_photo(script: dict) -> dict:
     return script
 
 
+def captions_for_final(script: dict, brief: dict | None = None) -> dict:
+    """Write caption + hashtags from the finished chat, not the first draft."""
+    brief = brief or {}
+    lines = []
+    for m in script.get("messages") or []:
+        who = "me" if m.get("sender") == "me" else "them"
+        if m.get("image"):
+            lines.append(f"{who}: [photo]")
+        else:
+            lines.append(f"{who}: {m.get('text') or ''}")
+    chat = "\n".join(lines)
+    prompt = f"""The video is finished. Write the caption and hashtags from this FINAL version of the prank, not any earlier draft.
+
+Person pranked: {brief.get("person") or script.get("contact_name") or "them"}
+Original idea: {brief.get("idea") or ""}
+On-screen hook: {script.get("hook") or ""}
+Contact name in iMessage: {script.get("contact_name") or ""}
+NinjaChat image: {"; ".join(script.get("image_prompts") or [])}
+
+Final chat in the video:
+{chat}
+
+Return ONLY JSON with no markdown:
+{{"caption": "short funny caption that matches THIS final chat", "hashtags": ["#ad", "#ninjachat", "..."]}}
+
+Rules:
+- Caption is 1-2 short lines, casual, emoji ok, matches the actual punchline/reveal in this chat
+- Always include #ad and #ninjachat
+- 5 to 8 hashtags total, relevant to this specific prank
+- Never mention any AI app except NinjaChat
+"""
+    try:
+        client = anthropic.Anthropic(api_key=config.anthropic_key())
+        message = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=400,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        raw = message.content[0].text.strip()
+        if raw.startswith("```"):
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        data = json.loads(raw)
+        caption = (data.get("caption") or "").strip()
+        tags = [t if str(t).startswith("#") else f"#{t}" for t in (data.get("hashtags") or [])]
+        tags = [t.replace(" ", "") for t in tags if t]
+        for required in ("#ad", "#ninjachat"):
+            if required.lower() not in [t.lower() for t in tags]:
+                tags.insert(0, required)
+        if caption:
+            return {"caption": caption, "hashtags": tags}
+    except Exception:
+        pass
+    return {
+        "caption": script.get("caption") or (script.get("hook") or "").strip(),
+        "hashtags": script.get("hashtags") or ["#ad", "#ninjachat", "#prank"],
+    }
+
+
 def check_content_rules(script: dict) -> list[str]:
     """Returns a list of violations. Empty list means pass."""
     violations = []

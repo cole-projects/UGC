@@ -187,8 +187,9 @@ async def job_live(job_id: str):
         try:
             while True:
                 try:
-                    event = await asyncio.wait_for(q.get(), timeout=15)
+                    event = await asyncio.wait_for(q.get(), timeout=10)
                 except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
                     yield f"data: {json.dumps({'type': 'ping'})}\n\n"
                     continue
                 yield f"data: {json.dumps(event)}\n\n"
