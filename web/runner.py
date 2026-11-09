@@ -176,31 +176,40 @@ class JobRunner:
             if reopen_photo:
                 jobs.save_job_meta(job_id, meta)
             if (not src.exists()) or reopen_photo:
-                candidates = photo.search_pinterest(
-                    chosen.get("pinterest_searches", []),
-                    chosen.get("photo_description", ""),
-                    job_d,
-                )
-                self.emit("stage_update", "photo", "waiting", {
-                    "candidates": candidates,
-                    "photo_description": chosen.get("photo_description", "")
-                })
-                response = self.wait_for_response()
-                if response.get("skip"):
-                    self.emit("stage_update", "photo", "waiting_upload", {})
-                    self.wait_for_response()
+                candidates = []
+                try:
+                    candidates = photo.search_pinterest(
+                        chosen.get("pinterest_searches", []),
+                        chosen.get("photo_description", ""),
+                        job_d,
+                    )
+                except Exception:
+                    candidates = []
+                if candidates:
+                    self.emit("stage_update", "photo", "waiting", {
+                        "candidates": candidates,
+                        "photo_description": chosen.get("photo_description", "")
+                    })
+                    response = self.wait_for_response()
+                    if response.get("skip"):
+                        if not src.exists():
+                            self.emit("stage_update", "photo", "waiting_upload", {})
+                            self.wait_for_response()
+                    else:
+                        selected = candidates[int(response["choice"])]
+                        download_url = selected.get("thumbnail") or selected.get("url")
+                        try:
+                            photo._download_image(download_url, src)
+                        except Exception:
+                            self.emit("stage_update", "photo", "waiting_upload", {
+                                "message": "Pinterest blocked the download. Drop any photo and click Continue."
+                            })
+                            self.wait_for_response()
                 else:
-                    selected = candidates[int(response["choice"])]
-                    # Try thumbnail URL first (CDN), fall back to page URL
-                    download_url = selected.get("thumbnail") or selected.get("url")
-                    try:
-                        photo._download_image(download_url, src)
-                    except Exception:
-                        # Pinterest blocked it -- ask user to upload manually
-                        self.emit("stage_update", "photo", "waiting_upload", {
-                            "message": "Pinterest blocked the download. Drop any photo as source.jpg and click Continue."
-                        })
-                        self.wait_for_response()
+                    self.emit("stage_update", "photo", "waiting_upload", {
+                        "message": "No Pinterest photos found. Drop your own source photo and click Continue."
+                    })
+                    self.wait_for_response()
 
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "source_photo": str(src)})
             jobs.mark(job_id, "source_photo", "done")

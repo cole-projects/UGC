@@ -848,26 +848,7 @@ function handleEvent(event) {
     return;
   }
   if (stage === 'photo' && status === 'waiting_upload') {
-    const msg = data.message || 'Drop your source photo here.';
-    document.getElementById('main').innerHTML = `
-      ${backBar()}
-      <div class="section-header"><h2>Upload Source Photo</h2></div>
-      <div class="description-box">${msg}<br><br>Job folder: <code>jobs/${jobId}/source.jpg</code></div>
-      <div class="upload-zone" style="margin-bottom:20px" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleSourceDrop(event)">
-        <div class="upload-icon">📁</div>
-        <div class="upload-label">Drop photo here or click to browse</div>
-        <div class="upload-name" id="source-upload-name"></div>
-        <input type="file" accept="image/*" onchange="handleSourceInput(this)">
-      </div>
-      <button class="btn btn-primary" id="continue-photo" onclick="continuePhoto()" disabled>Continue →</button>
-    `;
-    if (lastHasSource) {
-      const nameEl = document.getElementById('source-upload-name');
-      if (nameEl) nameEl.textContent = 'source.jpg already uploaded';
-      const btn = document.getElementById('continue-photo');
-      if (btn) btn.disabled = false;
-    }
-    setStageWaiting('photo');
+    showSourceUpload(data.message || 'Drop your source photo here.');
     return;
   }
   if (stage === 'ninjachat' && status === 'waiting') {
@@ -1088,7 +1069,32 @@ async function retrySearch() {
   }
 }
 
+function showSourceUpload(msg) {
+  currentUiStage = 'photo';
+  currentUiStatus = 'waiting_upload';
+  document.getElementById('main').innerHTML = `
+    ${backBar()}
+    <div class="section-header"><h2>Upload Source Photo</h2></div>
+    <div class="description-box">${msg}<br><br>Job folder: <code>jobs/${jobId}/source.jpg</code></div>
+    <div class="upload-zone" style="margin-bottom:20px" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleSourceDrop(event)">
+      <div class="upload-icon">📁</div>
+      <div class="upload-label">Drop photo here or click to browse</div>
+      <div class="upload-name" id="source-upload-name"></div>
+      <input type="file" accept="image/*" onchange="handleSourceInput(this)">
+    </div>
+    <button class="btn btn-primary" id="continue-photo" onclick="continuePhoto()" disabled>Continue →</button>
+  `;
+  if (lastHasSource) {
+    const nameEl = document.getElementById('source-upload-name');
+    if (nameEl) nameEl.textContent = 'source.jpg already uploaded';
+    const btn = document.getElementById('continue-photo');
+    if (btn) btn.disabled = false;
+  }
+  setStageWaiting('photo');
+}
+
 async function skipPhoto() {
+  showSourceUpload('Drop your source photo here.');
   await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
   let res = await fetch(`/api/jobs/${jobId}/respond`, {
     method: 'POST',
@@ -1097,7 +1103,7 @@ async function skipPhoto() {
   });
   if (res.status === 404) {
     await fetch(`/api/jobs/${jobId}/resume`, { method: 'POST' }).catch(() => {});
-    res = await fetch(`/api/jobs/${jobId}/respond`, {
+    await fetch(`/api/jobs/${jobId}/respond`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ skip: true }),
@@ -1119,8 +1125,8 @@ async function handlePickerOwnInput(input) {
 
 async function uploadOwnFromPicker(file) {
   await uploadSourcePhoto(file);
+  lastHasSource = true;
   await skipPhoto();
-  await respond({ done: true });
 }
 
 const celebrateAt = {};
