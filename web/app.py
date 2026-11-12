@@ -264,10 +264,15 @@ async def save_script_draft(job_id: str, request: Request):
 async def respond(job_id: str, request: Request):
     runner = _get_runner(job_id)
     if not runner:
+        await resume_job(job_id)
+        runner = _get_runner(job_id)
+    if not runner:
         raise HTTPException(404, "Job not found")
     data = await request.json()
+    if data.get("action") != "back":
+        jobs.checkpoint_progress(job_id, data)
     if data.get("action") != "back" and not runner.is_waiting():
-        if data.get("skip") or data.get("choice") is not None or data.get("done"):
+        if data.get("skip") or data.get("choice") is not None or data.get("done") or data.get("messages") is not None:
             runner.send_response(data)
             return {"ok": True, "queued": True}
         return {"ok": True, "ignored": True}
@@ -340,6 +345,7 @@ async def upload_source(job_id: str, request: Request, file: UploadFile = File(.
     who = actor_name(request)
     extra = {"type": "artifact", "data": {"kind": "source", "actor": who}}
     _note(job_id, who, "uploaded_photo", "source_photo", "source.jpg", extra)
+    jobs.attach_uploaded_files(job_id, persist=True)
     return {"ok": True}
 
 

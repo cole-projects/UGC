@@ -35,7 +35,7 @@ def new(
     # Stage 1: Draft scripts
     if not jobs.is_done(job_id, "scripts"):
         jobs.mark(job_id, "scripts", "in_progress")
-        print("Drafting 3 script options with Claude...\n")
+        print("Drafting 3 idea options with Claude...\n")
         scripts = draft.draft_scripts(format, person, idea)
         draft.print_scripts(scripts)
 
@@ -43,7 +43,7 @@ def new(
         scripts_path.write_text(json.dumps(scripts, indent=2, ensure_ascii=False))
 
         while True:
-            choice = input("\nPick a script (1/2/3), 'r' to regenerate, or 'q' to quit: ").strip().lower()
+            choice = input("\nPick an idea (1/2/3), 'r' to regenerate, or 'q' to quit: ").strip().lower()
             if choice == "q":
                 raise typer.Exit()
             if choice == "r":
@@ -54,13 +54,7 @@ def new(
                 continue
             if choice in ("1", "2", "3"):
                 chosen = scripts[int(choice) - 1]
-                violations = draft.check_content_rules(chosen)
-                if violations:
-                    print("\nContent rule violations in this script:")
-                    for v in violations:
-                        print(f"  - {v}")
-                    print("Please pick another or regenerate.")
-                    continue
+                chosen["messages"] = []
                 break
             print("Enter 1, 2, 3, r, or q.")
 
@@ -103,6 +97,28 @@ def new(
         meta = jobs.load_job_meta(job_id)
         ai_images = [Path(p) for p in meta.get("ai_images", [])]
         src = Path(meta.get("source_photo", job_d / "source.jpg"))
+
+    # Rewrite chat from the actual NinjaChat image
+    prank_img = next((p for p in (ai_images or []) if p.exists()), None)
+    if prank_img:
+        fp = draft.image_fingerprint(prank_img)
+        meta = jobs.load_job_meta(job_id)
+        if fp and fp != meta.get("script_grounded_image"):
+            print("\nRewriting script from the NinjaChat image...")
+            try:
+                chosen = draft.rewrite_script_from_image(
+                    chosen,
+                    prank_img,
+                    src if src.exists() else None,
+                    {"format": format, "person": person, "idea": idea},
+                )
+                jobs.save_job_meta(job_id, {
+                    **jobs.load_job_meta(job_id),
+                    "script": chosen,
+                    "script_grounded_image": fp,
+                })
+            except Exception as e:
+                print(f"Could not rewrite from image ({e}). Using the draft script.")
 
     # Stage 3: Chat simulator recording
     if not jobs.is_done(job_id, "chat"):

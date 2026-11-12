@@ -63,6 +63,8 @@
   .script-card .option-num { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: #6366f1; margin-bottom: 8px; }
   .script-card .hook { font-size: 15px; font-weight: 600; margin-bottom: 12px; line-height: 1.4; }
   .script-card .contact { font-size: 13px; color: #888; margin-bottom: 8px; }
+  .script-card .premise { font-size: 13px; color: #bbb; line-height: 1.45; margin-bottom: 10px; }
+  .script-card .prompt { font-size: 12px; color: #777; line-height: 1.4; }
   .script-card .meta { display: flex; gap: 8px; flex-wrap: wrap; }
   .tag { background: #1a1a2e; color: #818cf8; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
   .script-messages { margin-top: 12px; border-top: 1px solid #1a1a1a; padding-top: 12px; max-height: 140px; overflow-y: auto; }
@@ -373,6 +375,7 @@ async function deleteJob(id) {
 }
 
 function goHome() {
+  saveScriptDraftNow();
   navSeq += 1;
   stopPresence();
   stopFileSync();
@@ -428,6 +431,7 @@ async function renderHome() {
 }
 
 function renderCreatorPick() {
+  saveScriptDraftNow();
   currentUiStage = 'brief';
   disconnectLive();
   jobId = null;
@@ -542,7 +546,7 @@ async function startJob() {
   connectLive(job_id);
   startPresence();
   startFileSync();
-  renderRunning('✏️', 'Drafting scripts with Claude...', 'scripts');
+  renderRunning('✏️', 'Drafting 3 ideas with Claude...', 'scripts');
   setStageActive('scripts');
 }
 
@@ -553,6 +557,7 @@ async function openJob(id, evt) {
   }
   id = String(id || '').match(/\d+/)?.[0] || '';
   if (!id) return false;
+  if (jobId && jobId !== id) saveScriptDraftNow();
   const seq = ++navSeq;
   stopPresence();
   stopFileSync();
@@ -892,7 +897,7 @@ function handleEvent(event, force) {
   }
 
   if (stage === 'scripts' && status === 'running') {
-    renderRunning('✏️', 'Drafting scripts with Claude...', 'scripts');
+    renderRunning('✏️', 'Drafting 3 ideas with Claude...', 'scripts');
     setStageActive('scripts');
     return;
   }
@@ -922,6 +927,11 @@ function handleEvent(event, force) {
   }
   if (stage === 'ninjachat' && status === 'done') {
     setStageDone(['ninjachat']);
+    return;
+  }
+  if (stage === 'script_review' && status === 'running') {
+    renderRunning('👀', 'Writing the full script from your NinjaChat photo...', 'script_review');
+    setStageActive('script_review');
     return;
   }
   if (stage === 'script_review' && status === 'waiting') {
@@ -1009,33 +1019,28 @@ function renderRunning(icon, message, stage) {
 }
 
 function renderScriptPicker(scripts) {
-  const cards = scripts.map((s, i) => `
+  const cards = scripts.map((s, i) => {
+    const prompt = (s.image_prompts && s.image_prompts[0]) || '';
+    return `
     <div class="script-card" id="script-${i}" onclick="selectScript(${i})">
       <div class="option-num">Option ${i + 1}</div>
-      <div class="hook">${s.hook}</div>
-      <div class="contact">Contact: ${s.contact_name}</div>
-      <div class="meta">
-        <span class="tag">${s.messages.length} msgs</span>
-        <span class="tag">1 image</span>
-      </div>
-      <div class="script-messages">
-        ${s.messages.slice(0, 8).map(m => `
-          <div class="msg ${m.sender}">${m.sender === 'me' ? 'Me' : 'Them'}: ${m.image ? '[image]' : m.text}</div>
-        `).join('')}
-        ${s.messages.length > 8 ? `<div class="msg" style="color:#555">+ ${s.messages.length - 8} more...</div>` : ''}
-      </div>
+      <div class="hook">${s.hook || ''}</div>
+      <div class="contact">Contact: ${s.contact_name || ''}</div>
+      ${s.premise ? `<div class="premise">${s.premise}</div>` : ''}
+      ${prompt ? `<div class="prompt">NinjaChat: ${prompt}</div>` : ''}
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   document.getElementById('main').innerHTML = `
     ${backBar()}
     <div class="section-header">
-      <h2>Pick a Script</h2>
-      <p>Claude drafted 3 options. Click one to select, then confirm.</p>
+      <h2>Pick an Idea</h2>
+      <p>Three directions. The full chat is written after you upload the NinjaChat photo.</p>
     </div>
     <div class="scripts-grid">${cards}</div>
     <button class="btn btn-primary btn-lg" id="confirm-script" onclick="confirmScript()" disabled>
-      Confirm Script →
+      Use This Idea →
     </button>
   `;
 }
@@ -1348,13 +1353,22 @@ function saveScriptDraftNow() {
   const contactEl = document.getElementById('review-contact');
   const scriptEl = document.getElementById('review-script');
   if (!contactEl || !scriptEl || !jobId) return;
-  fetch(`/api/jobs/${jobId}/script-draft`, {
+  const payload = JSON.stringify({
+    contact_name: contactEl.value,
+    messages: onePhotoMessages(textToMessages(scriptEl.value, scriptMsgs)),
+  });
+  const url = `/api/jobs/${jobId}/script-draft`;
+  try {
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(url, new Blob([payload], { type: 'application/json' }));
+      return;
+    }
+  } catch (err) {}
+  fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contact_name: contactEl.value,
-      messages: onePhotoMessages(textToMessages(scriptEl.value, scriptMsgs)),
-    }),
+    body: payload,
+    keepalive: true,
   }).catch(() => {});
 }
 

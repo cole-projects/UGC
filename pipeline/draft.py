@@ -46,19 +46,148 @@ HOOK_PATTERN = (
     "Bold white sans-serif, thick black outline, centered, ~3 lines, sits around 45-55% frame height."
 )
 
-CHAT_PATTERN = (
-    "Script pattern:\n"
-    "- 14 to 22 messages total\n"
-    "- 'me' stays calm, casual, lowercase, blames the worker with absurd excuses\n"
-    "- The parent escalates fast, mostly ALL CAPS\n"
-    "- NEVER send the image immediately after the teaser -- always have the parent react with suspicion FIRST, then send the image. Example: me: 'small update though' → them: 'oh jeez what did u do this time' → me: [photo]\n"
-    "- Exactly one photo in the whole chat, as image: 1. Never image: 2. Never two photos.\n"
-    "- Contact name should always be 'Dad 🌴' when pranking dad\n"
-    "- Emotional arc: shock -> anger -> real hurt/disappointment -> guilt -> reveal releases tension\n"
-    "- ALWAYS end with the NinjaChat reveal. The second-to-last or last message from 'me' MUST contain 'NinjaChat' and be something like 'ok relax I made the pic on NinjaChat 😂'. This is non-negotiable -- it's a brand requirement and the product mention. After the reveal, add 1-2 more messages for the reaction (parent relief + small twist, e.g. 'thank god' / 'he did scratch it a little tho' / 'WHICH PART').\n"
-    "- Tag dramatic moments with sfx field (vine_boom when fake image lands, sad_violin on heartfelt line)\n"
-    "- Default pop SFX on every message is added automatically -- only tag special moments"
-)
+CHAT_PATTERN = """
+Prioritize believable human texting and escalation over quantity of jokes.
+
+You are generating short fake text-message prank scripts for social media videos.
+The conversation must feel believable, funny, escalating, and human — not AI-written.
+
+STYLE RULES
+
+1. Keep the script concise.
+   - Aim for roughly 22–30 total message lines unless told otherwise.
+   - Do not make the prank drag on.
+   - Every line should either build suspense, escalate the situation, add a joke, or move toward the reveal.
+
+2. Make the setup feel normal first.
+   - Start with an ordinary question or update.
+   - Do not immediately jump to the absurd part.
+   - Let the recipient slowly realize something is wrong.
+
+3. Build real suspense before the photo. This is mandatory — short teases are not enough.
+   - Hold photo1 until the recipient has pulled it out of the sender.
+   - Pattern: ordinary update → vague understatement → they push → you dodge again → they ask how bad / how many / what happened → you still don't send it → they demand the pic → THEN photo1.
+   - Aim for about 8–14 messages before photo1, NOT 4–6. The goal is to build suspense, not pack in jokes.
+   - The sender must not volunteer the photo. Make them ask more than once ("send me a pic" / "send it").
+   - One last dodge before sending is good: "youre gonna freak out" / "kind of" / "i stopped counting".
+   - Good understatements: "mostly" / "kind of" / "it got a little bigger than i planned" / "not exactly" / "i told like two people"
+   - Do NOT constantly use phrases like "small update", "quick update", "minor situation"
+   - Vary wording naturally between scripts.
+   - After the photo, first reaction is them looking at it ("is that our street" / "what am i looking at"), not an immediate ALL CAPS scream.
+
+4. Heighten the prank in stages.
+   - Escalation should feel like: normal → concerning → absurd → peak panic → reveal.
+   - Add one new complication at a time.
+   - Do not start at maximum chaos.
+
+5. Use specific funny details.
+   - Prefer one memorable, specific reaction over generic yelling.
+   - Example: "i do not care if the foam is biodegradable" is better than "THIS IS TERRIBLE"
+   - Specificity makes the prank funnier and more believable.
+
+6. Use caps sparingly.
+   - Most messages should be lowercase or normal text.
+   - Use ALL CAPS only for 1–3 peak reaction lines, NOT every single message.
+   - Caps should feel earned by escalation.
+   - Do not make the recipient scream in every message.
+
+7. Make the recipient sound like a real person.
+   - Reactions should be conversational, not perfectly written.
+   - They can use: "what??" / "are you serious" / "please tell me you didn’t" / "why would you do that"
+   - Avoid overly polished dialogue.
+   - Avoid repeating the exact same reaction structure in every script.
+
+8. Make the sender slightly too calm.
+   - The sender being casual while the recipient panics is part of the humor.
+   - Use mild understatement and dry responses.
+   - Do not overdo jokes before the recipient believes the prank.
+
+9. Use comedy escalation principles.
+   - Heighten the consequences gradually.
+   - Use incongruity: a ridiculous situation treated somewhat seriously.
+   - Use callbacks when possible.
+   - A late callback after the reveal can make the ending stronger.
+
+10. Delay the reveal until peak tension.
+    - Reveal only after the recipient has fully bought into the situation.
+    - Usually reveal after they demand an action, phone number, explanation, or solution.
+    - Example: "give me his number right now" then "ok ok i made the pic on NinjaChat 😂"
+
+11. After the reveal, keep 2–4 short lines.
+    - Recipient reacts.
+    - Sender confirms everything is fine.
+    - Optional callback joke at the very end.
+
+12. Avoid repetitive AI-style wording.
+    Do not repeatedly use: "small update", "quick update", "so basically", "apparently" in every script,
+    "technically", "situation" over and over, excessive emojis, excessive caps,
+    overly clean grammar, or exposition-heavy explanations.
+
+13. Keep roles consistent.
+    - "me" is the prank sender.
+    - "them" is the person being pranked.
+    - Never accidentally swap who is witnessing the event.
+
+14. Exactly one photo in the whole chat.
+    - Put it on its own message with image: 1 and text "" (this is the photo1 line).
+    - Never image: 2. Never two photos.
+    - Who sends it depends on who is sending the prank image, usually "me".
+
+15. Favor realism over maximum absurdity.
+    - The prank should feel believable for at least several messages.
+    - The image can be ridiculous, but the explanation should initially sound plausible.
+
+16. Keep one continuous cause. Do not switch topics mid-script.
+    - Pick ONE place and ONE problem that leads to the photo.
+    - Every line before photo1 must still be about that same problem.
+    - Bad: open on "gutter guy / drains" then suddenly "garage situation" with no bridge.
+    - Good: gutters → drains backed up → water went into the garage → then the flooded garage photo.
+    - Or skip gutters entirely and open on the garage if that is what the photo shows.
+    - Never introduce a second unrelated premise just to sound casual.
+    - The opening line should still make sense after the photo drops.
+
+17. Use the final AI image as the source of truth for the script.
+    - Before writing the conversation, inspect the generated prank image and use its visible details to shape the story.
+    - The script should explain what is actually shown in the image instead of forcing a generic scenario onto it.
+    - Pull specific visual details from the image into the dialogue when useful:
+      - what object is damaged, oversized, misplaced, burning, floating, etc.
+      - where it is located
+      - how severe it looks
+      - any unusual visual detail the recipient would realistically react to
+    - The recipient’s reactions should match what they can actually see.
+    - Do not invent major details that contradict the image.
+    - If the image is more absurd than expected, adjust the explanation and escalation around that image.
+    - If the image is subtle, make the script more believable and less exaggerated.
+    - The final script should feel like it was written specifically for that exact image, not from a reusable template.
+    - If rule 16 and rule 17 conflict, the image wins: rewrite the setup so the cause matches the photo.
+
+NINJACHAT REVEAL (brand, required):
+- The reveal from "me" MUST contain "NinjaChat", usually like "ok ok i made the pic on NinjaChat 😂"
+- Put it near peak tension, not as an early punchline.
+- Then 2–4 short lines: recipient reacts, sender confirms it's fine, optional callback.
+
+SFX:
+- Tag only special moments (vine_boom when the fake image lands, sad_violin on a heartfelt line, dramatic_dun / laugh_track sparingly).
+- Default pop SFX is added automatically — do not tag every line.
+
+CONTACT NAME:
+- Feel like a real saved contact for this person. Vary it. Do not always use the same dad nickname.
+
+FINAL QUALITY CHECK (do this silently, then rewrite internally if needed):
+- Does the setup sound natural?
+- Did I hold photo1 until they asked for it more than once?
+- Are there enough understatement / dodge lines before the photo, or did I send it too early?
+- Does the escalation happen gradually?
+- Are caps used sparingly?
+- Is there at least one specific funny line?
+- Does the reveal happen near peak tension?
+- Is there a callback or strong final line?
+- Did I avoid "small update" unless it is genuinely the best wording?
+- Does this sound like real texting rather than an AI-written skit?
+- Did I prioritize believable human texting and escalation over packing in extra jokes?
+- Is there one continuous cause from the first line to the photo, or did I jump topics (gutters → garage)?
+- If an image was attached: do the reactions match what is actually visible? Did I invent anything that contradicts it?
+"""
 
 
 def _load_examples() -> str:
@@ -67,18 +196,144 @@ def _load_examples() -> str:
         examples.append(f.read_text())
     if not examples:
         return ""
-    return "Here are reference conversations as few-shot examples:\n\n" + "\n\n".join(examples)
+    return (
+        "Here are reference conversations. Match this texting style "
+        "(normal start, long suspense before the photo, recipient has to ask for the pic, "
+        "sparse caps, NinjaChat reveal at peak tension), not joke-count:\n\n" + "\n\n".join(examples)
+    )
+
+
+IDEA_SCHEMA = """
+Each option must be valid JSON with these exact fields:
+{
+  "hook": "Pranking my [person] the [thing] [did X] ([context] 😭)",
+  "contact_name": "e.g. Daddy💦🍆 or Big Man",
+  "premise": "one or two sentences: the prank angle and what the NinjaChat photo should show",
+  "image_prompts": ["one prompt for the single NinjaChat image"]
+}
+
+Do NOT write a text-message conversation. Do NOT include a messages array.
+The full chat is written later, after the user uploads the real NinjaChat photo.
+"""
 
 
 def draft_scripts(format_name: str, person: str, idea: str) -> list[dict]:
+    """First Claude pass: 3 idea options only. No full chat yet."""
     client = anthropic.Anthropic(api_key=config.anthropic_key())
-    examples = _load_examples()
 
-    prompt = f"""You are writing prank video scripts for NinjaChat's creator campaign on TikTok/Instagram/YouTube Shorts.
+    prompt = f"""You are pitching prank video ideas for NinjaChat's creator campaign on TikTok/Instagram/YouTube Shorts.
 
 Format: {format_name}
 Person being pranked: {person}
 Idea: {idea}
+
+{HOOK_PATTERN}
+
+{CONTENT_RULES}
+
+SOURCE PHOTO / IMAGE PROMPTS:
+The user uploads a real source photo. image_prompts must edit THAT photo.
+- HOME PROJECT: source is the space BEFORE the work. Prompt adds the fake result.
+- GIFT PRANKS: source is the REAL item. Prompt replaces it with the fake item.
+- TATTOO/HAIR/BODY: source is the clean body part. Prompt adds the fake change.
+
+This is ONLY the idea pass. Write 3 distinct directions the video could go.
+Do not write any iMessage lines. The full script comes after the NinjaChat photo exists.
+
+Each option must follow this schema:
+{IDEA_SCHEMA}
+
+Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
+
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=2048,
+        messages=[{"role": "user", "content": prompt}],
+    )
+
+    ideas = _parse_model_json(message.content[0].text)
+    out = []
+    for s in ideas:
+        s["messages"] = []
+        s["caption"] = s.get("caption") or ""
+        s["hashtags"] = s.get("hashtags") or ["#ad", "#ninjachat"]
+        out.append(_force_one_photo(s))
+    return out
+
+
+def _parse_model_json(raw: str):
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = text.split("```")[1]
+        if text.startswith("json"):
+            text = text[4:]
+    return json.loads(text.strip())
+
+
+def image_fingerprint(path: Path | None) -> str:
+    if not path or not Path(path).exists():
+        return ""
+    st = Path(path).stat()
+    return f"{Path(path).name}:{st.st_size}:{st.st_mtime_ns}"
+
+
+def _vision_block(path: Path) -> dict:
+    import base64
+    import io
+    from PIL import Image
+
+    img = Image.open(path)
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    img.thumbnail((1568, 1568))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85, optimize=True)
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": "image/jpeg",
+            "data": base64.b64encode(buf.getvalue()).decode("ascii"),
+        },
+    }
+
+
+def rewrite_script_from_image(
+    script: dict,
+    prank_image: Path,
+    source_image: Path | None = None,
+    brief: dict | None = None,
+) -> dict:
+    """First (and only) full-script pass: write the chat from the NinjaChat photo."""
+    brief = brief or {}
+    client = anthropic.Anthropic(api_key=config.anthropic_key())
+    examples = _load_examples()
+    content = [
+        {
+            "type": "text",
+            "text": "This is the FINAL NinjaChat prank image. It is the source of truth. Inspect it before writing any messages.",
+        },
+        _vision_block(prank_image),
+    ]
+    if source_image and Path(source_image).exists():
+        content.extend([
+            {
+                "type": "text",
+                "text": "This is the original source photo before the prank edit. Use it only to see what changed.",
+            },
+            _vision_block(source_image),
+        ])
+
+    content.append({
+        "type": "text",
+        "text": f"""Write the full prank text-message script now. There is no earlier chat draft to reuse.
+
+Person being pranked: {brief.get("person") or script.get("contact_name") or "them"}
+User's original idea: {brief.get("idea") or ""}
+Chosen direction / hook: {script.get("hook") or ""}
+Premise: {script.get("premise") or ""}
+Contact name: {script.get("contact_name") or ""}
+Image prompt used: {"; ".join(script.get("image_prompts") or [])}
 
 {HOOK_PATTERN}
 
@@ -88,25 +343,29 @@ Idea: {idea}
 
 {examples}
 
-Draft exactly 3 distinct script options. Each must follow this schema:
+This is the first time the conversation is written. Look at the prank image and write the chat about what is actually in that photo. Do not invent a generic script and paste the image into it.
+
+Return ONLY one JSON object matching this schema:
 {SCRIPT_SCHEMA}
 
-Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
+Keep image_prompts as {json.dumps(script.get("image_prompts") or [])}.
+The messages array is the script. No markdown, no explanation.""",
+    })
 
     message = client.messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=4096,
-        messages=[{"role": "user", "content": prompt}],
+        max_tokens=8192,
+        messages=[{"role": "user", "content": content}],
     )
-
-    raw = message.content[0].text.strip()
-    # Strip markdown code fences if model wraps output
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-    scripts = json.loads(raw)
-    return [_force_one_photo(s) for s in scripts]
+    updated = _parse_model_json(message.content[0].text)
+    if not isinstance(updated, dict) or not updated.get("messages"):
+        raise ValueError("Claude did not return a full script from the photo")
+    updated["image_prompts"] = script.get("image_prompts") or updated.get("image_prompts") or []
+    if script.get("contact_name") and not updated.get("contact_name"):
+        updated["contact_name"] = script["contact_name"]
+    if script.get("hook") and not updated.get("hook"):
+        updated["hook"] = script["hook"]
+    return _force_one_photo(updated)
 
 
 def _one_photo_messages(messages: list) -> list:
@@ -196,8 +455,9 @@ Rules:
 def check_content_rules(script: dict) -> list[str]:
     """Returns a list of violations. Empty list means pass."""
     violations = []
-    all_text = " ".join(m["text"] for m in script.get("messages", []))
-    all_text += " " + script.get("hook", "")
+    all_text = " ".join((m.get("text") or "") for m in script.get("messages", []))
+    all_text += " " + (script.get("hook") or "")
+    all_text += " " + (script.get("premise") or "")
 
     banned_phrases = [
         ("hospital", "no fake emergencies"),
@@ -219,15 +479,14 @@ def check_content_rules(script: dict) -> list[str]:
             if phrase.lower() in prompt.lower():
                 violations.append(f"image_prompt: '{phrase}' -- {reason}")
 
-    # Must end with NinjaChat reveal
-    me_messages = [m["text"].lower() for m in script.get("messages", []) if m["sender"] == "me"]
-    if not any("ninjachat" in t for t in me_messages):
-        violations.append("missing NinjaChat reveal -- script must end with 'ok relax I made the pic on NinjaChat 😂'")
-
-    if "#ad" not in script.get("hashtags", []):
-        violations.append("missing #ad in hashtags")
-    if "#ninjachat" not in script.get("hashtags", []):
-        violations.append("missing #ninjachat in hashtags")
+    if script.get("messages"):
+        me_messages = [m.get("text", "").lower() for m in script.get("messages", []) if m.get("sender") == "me"]
+        if not any("ninjachat" in t for t in me_messages):
+            violations.append("missing NinjaChat reveal -- script must end with 'ok relax I made the pic on NinjaChat 😂'")
+        if "#ad" not in script.get("hashtags", []):
+            violations.append("missing #ad in hashtags")
+        if "#ninjachat" not in script.get("hashtags", []):
+            violations.append("missing #ninjachat in hashtags")
 
     return violations
 
@@ -237,19 +496,25 @@ def print_scripts(scripts: list[dict]):
         print(f"\n{'='*60}")
         print(f"OPTION {i}")
         print(f"{'='*60}")
-        print(f"Hook:    {s['hook']}")
-        print(f"Contact: {s['contact_name']}")
-        print(f"Caption: {s['caption']}")
-        print(f"Tags:    {' '.join(s['hashtags'])}")
+        print(f"Hook:    {s.get('hook', '')}")
+        print(f"Contact: {s.get('contact_name', '')}")
+        if s.get("premise"):
+            print(f"Premise: {s['premise']}")
+        if s.get("caption"):
+            print(f"Caption: {s['caption']}")
+        if s.get("hashtags"):
+            print(f"Tags:    {' '.join(s['hashtags'])}")
         print(f"\nImage prompts:")
         for j, p in enumerate(s.get("image_prompts", []), 1):
             print(f"  {j}. {p}")
-        print(f"\nMessages ({len(s['messages'])}):")
-        for m in s["messages"]:
-            tag = "[IMG]" if m.get("image") else ""
-            sfx = f"[{m['sfx']}]" if m.get("sfx") else ""
-            sender = "ME  " if m["sender"] == "me" else "THEM"
-            print(f"  {sender}: {m['text']} {tag}{sfx}")
+        messages = s.get("messages") or []
+        if messages:
+            print(f"\nMessages ({len(messages)}):")
+            for m in messages:
+                tag = "[IMG]" if m.get("image") else ""
+                sfx = f"[{m['sfx']}]" if m.get("sfx") else ""
+                sender = "ME  " if m.get("sender") == "me" else "THEM"
+                print(f"  {sender}: {m.get('text', '')} {tag}{sfx}")
 
         violations = check_content_rules(s)
         if violations:

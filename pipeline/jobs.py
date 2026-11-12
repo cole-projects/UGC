@@ -474,6 +474,91 @@ def owner_name(job_id: str) -> str:
     return creator_name(job_id, meta.get("brief"))
 
 
+def checkpoint_progress(job_id: str, data: dict | None = None) -> dict | None:
+    """Write the user's last action to disk so leaving the job does not lose it."""
+    data = data or {}
+    if data.get("action") == "back":
+        return None
+    step = (load_collab(job_id).get("current_ui_step") or "").strip()
+    meta = load_job_meta(job_id)
+    job_d = job_dir(job_id)
+
+    if data.get("choice") is not None and step in ("scripts", "brief", ""):
+        scripts = meta.get("scripts") or []
+        try:
+            idx = int(data["choice"])
+        except (TypeError, ValueError):
+            idx = -1
+        if 0 <= idx < len(scripts):
+            from pipeline.draft import _force_one_photo
+            chosen = _force_one_photo(scripts[idx])
+            meta["script"] = chosen
+            save_job_meta(job_id, meta)
+            mark(job_id, "scripts", "done")
+            event = {
+                "type": "stage_update",
+                "stage": "photo",
+                "status": "waiting_upload",
+                "data": {
+                    "message": "Drop the source photo you'll edit in NinjaChat, then click Continue."
+                },
+            }
+            remember_event(job_id, event)
+            return event
+
+    if data.get("done") and step in ("photo", "source_photo"):
+        src = job_d / "source.jpg"
+        if src.exists():
+            meta["source_photo"] = str(src)
+            save_job_meta(job_id, meta)
+            mark(job_id, "source_photo", "done")
+            script = meta.get("script") or {}
+            event = {
+                "type": "stage_update",
+                "stage": "ninjachat",
+                "status": "waiting",
+                "data": {
+                    "image_prompts": script.get("image_prompts") or [],
+                    "source_photo": str(src),
+                    "job_id": job_id,
+                    "ai_slots": uploaded_slots(job_id),
+                    "has_recording": has_recording_file(job_id),
+                },
+            }
+            remember_event(job_id, event)
+            return event
+
+    if data.get("done") and step == "ninjachat":
+        ai = [p for p in (job_d / "image1.png", job_d / "image2.png") if p.exists()][:1]
+        meta["ai_images"] = [str(p) for p in ai]
+        save_job_meta(job_id, meta)
+        mark(job_id, "ninjachat", "done")
+        script = meta.get("script") or {}
+        brief = meta.get("brief") or {}
+        person = (brief.get("person") or "").strip()
+        event = {
+            "type": "stage_update",
+            "stage": "script_review",
+            "status": "waiting",
+            "data": {
+                "contact_name": script.get("contact_name") or (person.capitalize() if person else "Contact"),
+                "messages": script.get("messages") or [],
+                "ai_image_count": len(uploaded_slots(job_id)),
+            },
+        }
+        remember_event(job_id, event)
+        return event
+
+    if data.get("messages") is not None or data.get("contact_name"):
+        if step in ("script_review", "chat", ""):
+            return save_script_draft(
+                job_id,
+                data.get("contact_name") or "",
+                data.get("messages") or [],
+            )
+    return None
+
+
 def save_script_draft(job_id: str, contact_name: str, messages: list) -> dict:
     """Keep Review Script text even if he leaves before Record Chat."""
     from pipeline.simulator import one_photo_messages

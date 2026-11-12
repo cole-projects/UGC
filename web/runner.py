@@ -125,6 +125,7 @@ class JobRunner:
                     response = self.wait_for_response()
                     chosen = existing[int(response["choice"])]
                     chosen = draft._force_one_photo(chosen)
+                    chosen["messages"] = []
                 else:
                     self.emit("stage_update", "scripts", "running")
                     scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
@@ -132,6 +133,8 @@ class JobRunner:
                     self.emit("stage_update", "scripts", "waiting", {"scripts": scripts})
                     response = self.wait_for_response()
                     chosen = scripts[int(response["choice"])]
+                    chosen = draft._force_one_photo(chosen)
+                    chosen["messages"] = []
                 jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": chosen})
                 jobs.mark(job_id, "scripts", "done")
             else:
@@ -151,41 +154,32 @@ class JobRunner:
             response = self.wait_for_response()
             chosen = scripts[int(response["choice"])]
             chosen = draft._force_one_photo(chosen)
-
-            violations = draft.check_content_rules(chosen)
-            if violations:
-                self.emit("stage_update", "scripts", "violations", {"violations": violations})
-                response = self.wait_for_response()
-                chosen = scripts[int(response["choice"])]
-                chosen = draft._force_one_photo(chosen)
+            chosen["messages"] = []
 
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "brief": brief, "scripts": scripts, "script": chosen})
             jobs.mark(job_id, "scripts", "done")
             self.emit("stage_update", "scripts", "done", {"chosen": chosen})
 
         # ── Stage 1b: Source photo ──────────────────────────────────────
-        if jobs.is_done(job_id, "source_photo"):
-            meta = jobs.load_job_meta(job_id)
-            src = Path(meta.get("source_photo", job_d / "source.jpg"))
+        src = job_d / "source.jpg"
+        meta = jobs.load_job_meta(job_id)
+        reopen_photo = meta.pop("reopen_stage", None) == "source_photo"
+        if reopen_photo:
+            jobs.save_job_meta(job_id, meta)
+        if jobs.is_done(job_id, "source_photo") and src.exists() and not reopen_photo:
+            src = Path(meta.get("source_photo", src))
             self.emit("stage_update", "photo", "done", {"path": str(src)})
         else:
-            src = job_d / "source.jpg"
-            meta = jobs.load_job_meta(job_id)
-            reopen_photo = meta.pop("reopen_stage", None) == "source_photo"
-            if reopen_photo:
-                jobs.save_job_meta(job_id, meta)
-            if (not src.exists()) or reopen_photo:
+            self.emit("stage_update", "photo", "waiting_upload", {
+                "message": "Drop the source photo you'll edit in NinjaChat, then click Continue."
+            })
+            while True:
+                self.wait_for_response()
+                if src.exists():
+                    break
                 self.emit("stage_update", "photo", "waiting_upload", {
-                    "message": "Drop the source photo you'll edit in NinjaChat, then click Continue."
+                    "message": "Drop a photo first, then click Continue."
                 })
-                while True:
-                    self.wait_for_response()
-                    if src.exists():
-                        break
-                    self.emit("stage_update", "photo", "waiting_upload", {
-                        "message": "Drop a photo first, then click Continue."
-                    })
-
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "source_photo": str(src)})
             jobs.mark(job_id, "source_photo", "done")
             self.emit("stage_update", "photo", "done", {"path": str(src)})
@@ -215,12 +209,42 @@ class JobRunner:
         # Default contact = person from brief, capitalized. User edits in Review Script.
         person = brief.get("person", "").strip()
         contact = person.capitalize() if person else chosen.get("contact_name", "Contact")
-        messages = chosen["messages"]
+        messages = chosen.get("messages") or []
         ai_image_count = len(ai_images)
 
         if not jobs.is_done(job_id, "chat"):
-            import time; time.sleep(1.5)  # let browser reconnect SSE after NinjaChat respond
-            saved = jobs.load_job_meta(job_id).get("script") or {}
+            last = (jobs.load_collab(job_id).get("last_event") or {}).get("stage")
+            if last != "script_review":
+                import time; time.sleep(1.5)  # let browser reconnect SSE after NinjaChat respond
+            meta_now = jobs.load_job_meta(job_id)
+            saved = meta_now.get("script") or chosen
+            prank_img = ai_images[0] if ai_images else None
+            fp = draft.image_fingerprint(prank_img)
+            needs_script = bool(prank_img and fp) and (
+                fp != meta_now.get("script_grounded_image") or not (saved.get("messages") or [])
+            )
+            if needs_script:
+                self.emit("stage_update", "script_review", "running")
+                try:
+                    saved = draft.rewrite_script_from_image(
+                        saved,
+                        prank_img,
+                        src if src.exists() else None,
+                        brief,
+                    )
+                    chosen = saved
+                    jobs.save_job_meta(job_id, {
+                        **jobs.load_job_meta(job_id),
+                        "script": chosen,
+                        "script_grounded_image": fp,
+                    })
+                except Exception as e:
+                    saved = jobs.load_job_meta(job_id).get("script") or chosen
+                    if not (saved.get("messages") or []):
+                        self.emit("error", "pipeline", "error", {
+                            "message": f"Could not write the script from the photo: {e}"
+                        })
+                        return
             contact = saved.get("contact_name") or contact
             messages = simulator.one_photo_messages(saved.get("messages") or messages)
             self.emit("stage_update", "script_review", "waiting", {
@@ -237,10 +261,10 @@ class JobRunner:
             jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": chosen})
 
         # ── Stage 3: Chat simulator ──────────────────────────────────────
-        if jobs.is_done(job_id, "chat"):
-            meta = jobs.load_job_meta(job_id)
-            chat_video = job_d / "chat.mp4"
-            timings = meta.get("sfx_timings", [])
+        chat_video = job_d / "chat.mp4"
+        timings = jobs.load_job_meta(job_id).get("sfx_timings", [])
+        if jobs.is_done(job_id, "chat") or (chat_video.exists() and chat_video.stat().st_size > 0):
+            jobs.mark(job_id, "chat", "done")
             self.emit("stage_update", "chat", "done")
         else:
             self.emit("stage_update", "chat", "running")
@@ -261,8 +285,9 @@ class JobRunner:
             self.emit("stage_update", "chat", "done")
 
         # ── Stage 4: Assembly ────────────────────────────────────────────
-        if jobs.is_done(job_id, "assemble"):
-            final = job_d / "post" / "final.mp4"
+        final = job_d / "post" / "final.mp4"
+        if jobs.is_done(job_id, "assemble") or (final.exists() and final.stat().st_size > 0):
+            jobs.mark(job_id, "assemble", "done")
             self.emit("stage_update", "assembly", "done", {"video_path": str(final)})
         else:
             self.emit("stage_update", "assembly", "running")
@@ -280,13 +305,17 @@ class JobRunner:
             self.emit("stage_update", "assembly", "done", {"video_path": str(final)})
 
         # ── Stage 5: Post package ────────────────────────────────────────
+        captions_path = job_d / "post" / "captions.md"
         if not jobs.is_done(job_id, "post"):
-            self.emit("stage_update", "post", "running")
-            meta = jobs.load_job_meta(job_id)
-            final_script = meta.get("script") or chosen
-            post.build_package(job_d, final_script, brief=meta.get("brief") or brief)
-            jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": final_script})
-            jobs.mark(job_id, "post", "done")
+            if captions_path.exists():
+                jobs.mark(job_id, "post", "done")
+            else:
+                self.emit("stage_update", "post", "running")
+                meta = jobs.load_job_meta(job_id)
+                final_script = meta.get("script") or chosen
+                post.build_package(job_d, final_script, brief=meta.get("brief") or brief)
+                jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": final_script})
+                jobs.mark(job_id, "post", "done")
 
         captions_path = job_d / "post" / "captions.md"
         captions = captions_path.read_text() if captions_path.exists() else ""
