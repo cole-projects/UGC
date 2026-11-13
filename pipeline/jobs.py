@@ -322,8 +322,18 @@ def remember_event(job_id: str, event: dict, actor: str | None = None):
             data["current_actor_id"] = actor
             save_collab(job_id, data)
         return
+    stored = normalize_event(event) or event
+    # Reopening a finished job must not replay boom / streak interstitial.
+    if stage == "complete" and status == "done":
+        payload = dict(stored.get("data") or {})
+        payload["celebrate"] = False
+        streak = dict(payload.get("streak") or {})
+        if streak:
+            streak["bumped"] = False
+            payload["streak"] = streak
+        stored = {**stored, "data": payload}
     data = load_collab(job_id)
-    data["last_event"] = normalize_event(event) or event
+    data["last_event"] = stored
     data["current_ui_step"] = stage
     if actor:
         data["current_actor_id"] = actor
@@ -364,6 +374,7 @@ def rebuild_waiting_event(job_id: str, meta: dict | None = None) -> dict | None:
                 "job_id": job_id,
                 "video_path": str(job_d / "post" / "final.mp4"),
                 "captions": captions,
+                "celebrate": False,
             },
         }
     if status.get("assemble") == "done":

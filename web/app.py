@@ -191,7 +191,17 @@ async def job_live(job_id: str):
         yield f"data: {json.dumps({'type': 'state', 'data': snap})}\n\n"
         last = snap.get("last_event")
         if last:
-            yield f"data: {json.dumps(last)}\n\n"
+            # Replayed last_event on connect — never re-trigger boom / streak UI.
+            replay = dict(last)
+            if replay.get("stage") == "complete" and replay.get("status") == "done":
+                payload = dict(replay.get("data") or {})
+                payload["celebrate"] = False
+                streak = dict(payload.get("streak") or {})
+                if streak:
+                    streak["bumped"] = False
+                    payload["streak"] = streak
+                replay["data"] = payload
+            yield f"data: {json.dumps(replay)}\n\n"
         try:
             while True:
                 try:
@@ -509,6 +519,19 @@ async def delete_job(job_id: str):
     return {"ok": True}
 
 
+@app.post("/api/jobs/{job_id}/posted")
+async def set_posted(job_id: str, request: Request):
+    """Toggle whether this finished video has been posted. Defaults to unchecked."""
+    if not (jobs.job_dir(job_id) / "meta.json").exists():
+        raise HTTPException(404, "Job not found")
+    data = await request.json()
+    posted = bool(data.get("posted"))
+    meta = jobs.load_job_meta(job_id)
+    meta["posted"] = posted
+    jobs.save_job_meta(job_id, meta)
+    return {"ok": True, "job_id": job_id, "posted": posted}
+
+
 @app.get("/api/streak")
 async def get_streak():
     """Ran's video-ready streak (visible to Cole and Ran)."""
@@ -528,6 +551,7 @@ async def list_jobs():
             "person": brief.get("person", ""),
             "created_by": jobs.creator_name(d.name, brief),
             "has_video": (d / "post" / "final.mp4").exists(),
+            "posted": bool(meta.get("posted")),
             "current_ui_step": collab.get("current_ui_step"),
             "here": [p["user_id"] for p in jobs.live_presence(collab)],
             "collaborators": [c.get("user_id") for c in (collab.get("collaborators") or [])],

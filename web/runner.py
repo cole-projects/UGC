@@ -365,4 +365,6 @@ class JobRunner:
             "job_id": job_id,
             "created_by": created_by,
             "streak": streak_info,
+            # Only the live first landing on ready should boom / show streak.
+            "celebrate": True,
         })

@@ -245,7 +245,19 @@
   .job-item { padding: 12px 16px; background: #111; border: 1px solid #222; border-radius: 8px; cursor: pointer; transition: all 0.2s; display: flex; justify-content: space-between; align-items: center; color: inherit; text-decoration: none; min-height: 56px; touch-action: manipulation; -webkit-tap-highlight-color: rgba(99,102,241,0.28); }
   .job-item:hover { border-color: #444; }
   .job-item .job-idea { font-size: 14px; font-weight: 500; }
-  .job-item .job-meta { font-size: 12px; color: #666; }
+  .job-item .job-meta { font-size: 12px; color: #666; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .posted-check {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; padding: 0; margin: 0;
+    border: 1.5px solid #666; border-radius: 4px;
+    background: transparent; color: #4ade80; cursor: pointer;
+    font-size: 12px; line-height: 1; vertical-align: middle;
+    flex-shrink: 0; touch-action: manipulation;
+  }
+  .posted-check:hover { border-color: #4ade80; }
+  .posted-check.is-posted { background: #052e16; border-color: #4ade80; }
+  .posted-check .mark { visibility: hidden; font-weight: 700; }
+  .posted-check.is-posted .mark { visibility: visible; }
   .done-badge { background: #052e16; color: #4ade80; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
   .active-badge { background: #1e1b4b; color: #818cf8; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
   .creator-badge { font-size: 11px; padding: 3px 8px; border-radius: 4px; font-weight: 600; }
@@ -443,6 +455,29 @@ async function deleteJob(id) {
   renderHome();
 }
 
+async function togglePosted(id, btn, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const next = !btn.classList.contains('is-posted');
+  btn.classList.toggle('is-posted', next);
+  btn.setAttribute('aria-checked', next ? 'true' : 'false');
+  btn.title = next ? 'Posted — tap to mark not posted' : 'Not posted — tap to mark posted';
+  try {
+    const res = await fetch(`/api/jobs/${id}/posted`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ posted: next }),
+    });
+    if (!res.ok) throw new Error('save failed');
+  } catch (e) {
+    btn.classList.toggle('is-posted', !next);
+    btn.setAttribute('aria-checked', !next ? 'true' : 'false');
+    alert('Could not save posted status. Try again.');
+  }
+}
+
 function goHome() {
   saveScriptDraftNow();
   navSeq += 1;
@@ -531,7 +566,12 @@ async function renderHome() {
           <a class="job-item" href="/jobs/${j.job_id}" data-creator="${j.created_by || 'Cole'}" onclick="return openJob('${j.job_id}', event)">
             <div style="flex:1;min-width:0;">
               <div class="job-idea">${j.idea || 'No idea set'}</div>
-              <div class="job-meta">Pranked: ${j.person || '—'} · ID: ${j.job_id}${j.here && j.here.length ? ` · In job: ${j.here.join(', ')}` : ''}${j.current_ui_step && !j.has_video ? ` · Step: ${j.current_ui_step}` : ''}</div>
+              <div class="job-meta">
+                <span>Pranked: ${j.person || '—'} · ID: ${j.job_id}</span>
+                ${j.has_video ? `<button type="button" class="posted-check${j.posted ? ' is-posted' : ''}" role="checkbox" aria-checked="${j.posted ? 'true' : 'false'}" title="${j.posted ? 'Posted — tap to mark not posted' : 'Not posted — tap to mark posted'}" onclick="togglePosted('${j.job_id}', this, event)"><span class="mark">✓</span></button>` : ''}
+                ${j.here && j.here.length ? `<span>· In job: ${j.here.join(', ')}</span>` : ''}
+                ${j.current_ui_step && !j.has_video ? `<span>· Step: ${j.current_ui_step}</span>` : ''}
+              </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
               <span class="creator-badge ${j.created_by === 'Ran' ? 'creator-ran' : 'creator-cole'}">${j.created_by || 'Cole'} #${j.creator_number || 1}</span>
@@ -711,7 +751,7 @@ async function openJob(id, evt) {
       const caps = await fetch(`/api/jobs/${id}/captions`).then(r => r.json()).catch(() => ({captions: ''}));
       if (seq !== navSeq) return false;
       setStageDone(['brief','scripts','photo','ninjachat','chat','assembly','complete']);
-      handleVideoReady({ video_path: '', captions: caps.captions, job_id: id });
+      handleVideoReady({ video_path: '', captions: caps.captions, job_id: id, celebrate: false });
       return false;
     }
 
@@ -1670,15 +1710,16 @@ async function confirmScriptReview() {
 }
 
 function handleVideoReady(data) {
-  const streak = data.streak || {};
-  const bumped = !!(streak.bumped && streak.count > 0);
+  // Boom + streak flame only on the live first landing on ready — not when
+  // reopening a past video or replaying a saved complete event.
+  const celebrate = !!(data && data.celebrate === true);
+  const streak = (data && data.streak) || {};
+  const bumped = !!(celebrate && streak.bumped && streak.count > 0);
   if (bumped) {
-    // Boom starts with the flame interstitial (Ran only)
     showRanStreakInterstitial(streak, () => renderComplete(data, { playBoom: false }));
     return;
   }
-  // Cole (and any non-bump ready): boom starts with the ready screen
-  renderComplete(data, { playBoom: true });
+  renderComplete(data, { playBoom: celebrate });
 }
 
 function showRanStreakInterstitial(streak, then) {
