@@ -19,7 +19,6 @@ SCRIPT_SCHEMA = """
 Each option must be valid JSON with these exact fields:
 {
   "hook": "Pranking my [person] the [thing] [did X] ([context] 😭)",
-  "contact_name": "e.g. Daddy💦🍆 or Big Man",
   "messages": [
     {"sender": "me" | "them", "text": "...", "image": null | 1, "sfx": null | "vine_boom" | "sad_violin" | "crowd_gasp" | "record_scratch" | "dramatic_dun" | "laugh_track"}
   ],
@@ -27,6 +26,8 @@ Each option must be valid JSON with these exact fields:
   "caption": "short funny caption",
   "hashtags": ["#ad", "#ninjachat", "#prank", ...]
 }
+
+Do NOT include contact_name here. Contact name + emoji are generated in a later step from this finished chat.
 
 SOURCE PHOTO:
 The user uploads their own source photo. image_prompts must edit THAT real photo.
@@ -171,7 +172,7 @@ SFX:
 - Default pop SFX is added automatically — do not tag every line.
 
 CONTACT NAME:
-- Feel like a real saved contact for this person. Vary it. Do not always use the same dad nickname.
+- Do not invent or include a contact_name in this pass. That comes after the script is chosen/written.
 
 FINAL QUALITY CHECK (do this silently, then rewrite internally if needed):
 - Does the setup sound natural?
@@ -207,12 +208,12 @@ IDEA_SCHEMA = """
 Each option must be valid JSON with these exact fields:
 {
   "hook": "Pranking my [person] the [thing] [did X] ([context] 😭)",
-  "contact_name": "e.g. Daddy💦🍆 or Big Man",
   "premise": "one or two sentences: the prank angle and what the NinjaChat photo should show",
   "image_prompts": ["one prompt for the single NinjaChat image"]
 }
 
 Do NOT write a text-message conversation. Do NOT include a messages array.
+Do NOT include contact_name or emojis for a contact. Those are generated later from the finished script.
 The full chat is written later, after the user uploads the real NinjaChat photo.
 """
 
@@ -238,7 +239,8 @@ The user uploads a real source photo. image_prompts must edit THAT photo.
 - TATTOO/HAIR/BODY: source is the clean body part. Prompt adds the fake change.
 
 This is ONLY the idea pass. Write 3 distinct directions the video could go.
-Do not write any iMessage lines. The full script comes after the NinjaChat photo exists.
+Do not write any iMessage lines. Do not invent a contact name or contact emoji.
+The full script comes after the NinjaChat photo exists; contact name comes after that.
 
 Each option must follow this schema:
 {IDEA_SCHEMA}
@@ -254,6 +256,7 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
     ideas = _parse_model_json(message.content[0].text)
     out = []
     for s in ideas:
+        s.pop("contact_name", None)
         s["messages"] = []
         s["caption"] = s.get("caption") or ""
         s["hashtags"] = s.get("hashtags") or ["#ad", "#ninjachat"]
@@ -328,11 +331,10 @@ def rewrite_script_from_image(
         "type": "text",
         "text": f"""Write the full prank text-message script now. There is no earlier chat draft to reuse.
 
-Person being pranked: {brief.get("person") or script.get("contact_name") or "them"}
+Person being pranked: {brief.get("person") or "them"}
 User's original idea: {brief.get("idea") or ""}
 Chosen direction / hook: {script.get("hook") or ""}
 Premise: {script.get("premise") or ""}
-Contact name: {script.get("contact_name") or ""}
 Image prompt used: {"; ".join(script.get("image_prompts") or [])}
 
 {HOOK_PATTERN}
@@ -344,6 +346,7 @@ Image prompt used: {"; ".join(script.get("image_prompts") or [])}
 {examples}
 
 This is the first time the conversation is written. Look at the prank image and write the chat about what is actually in that photo. Do not invent a generic script and paste the image into it.
+Do not include contact_name — that is generated after this chat exists.
 
 Return ONLY one JSON object matching this schema:
 {SCRIPT_SCHEMA}
@@ -361,11 +364,75 @@ The messages array is the script. No markdown, no explanation.""",
     if not isinstance(updated, dict) or not updated.get("messages"):
         raise ValueError("Claude did not return a full script from the photo")
     updated["image_prompts"] = script.get("image_prompts") or updated.get("image_prompts") or []
-    if script.get("contact_name") and not updated.get("contact_name"):
-        updated["contact_name"] = script["contact_name"]
+    updated.pop("contact_name", None)
     if script.get("hook") and not updated.get("hook"):
         updated["hook"] = script["hook"]
     return _force_one_photo(updated)
+
+
+def _plain_person_label(person: str) -> str:
+    """Brief person → plain contact text only (e.g. dad → Dad). No scenario words."""
+    raw = (person or "").strip() or "Contact"
+    return raw[:1].upper() + raw[1:] if raw else "Contact"
+
+
+def _emojis_only(text: str) -> str:
+    """Keep trailing emoji / symbol characters; drop letters and scenario words."""
+    import re
+    # Emoji + common pictographic / modifier ranges (plus a few symbols people save in contacts)
+    parts = re.findall(
+        r"[\U0001F300-\U0001FAFF\U00002700-\U000027BF\U0001F1E0-\U0001F1FF"
+        r"\U00002600-\U000026FF\U0000FE0F\U0000200D]+",
+        text or "",
+    )
+    return "".join(parts)[:8]
+
+
+def generate_contact_name(script: dict, brief: dict | None = None) -> str:
+    """Contact text = plain brief person; only emoji reflects the finished script."""
+    brief = brief or {}
+    person = (brief.get("person") or "").strip() or "them"
+    base = _plain_person_label(person)
+    lines = []
+    for m in script.get("messages") or []:
+        who = "me" if m.get("sender") == "me" else "them"
+        if m.get("image"):
+            lines.append(f"{who}: photo1")
+        else:
+            lines.append(f"{who}: {m.get('text') or ''}")
+    chat = "\n".join(lines)
+    prompt = f"""Pick emoji(s) for this iMessage contact. The display name text is FIXED.
+
+Fixed contact text (do not change, do not add words before/after it): {base}
+Hook: {script.get("hook") or ""}
+Premise: {script.get("premise") or ""}
+
+Finished chat:
+{chat}
+
+Return ONLY a JSON object: {{"emojis": "..."}}
+
+Rules:
+- the contact name stays exactly base, never invent labels like dragon dad, pool dad, daddy, or big man. Do not combine scenario words with the same. Scenario flavor goes only in emoji.
+- Fixed contact text value is: {base}
+- "emojis" = 1–2 emoji characters that fit THIS script's context (or "" if none fit).
+- No hardcoded person→emoji map (no default dad→palm tree).
+- No letters, no words, no markdown, no explanation — only emoji characters in the value (or empty)."""
+
+    client = anthropic.Anthropic(api_key=config.anthropic_key())
+    message = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=40,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    data = _parse_model_json(message.content[0].text)
+    raw = ""
+    if isinstance(data, dict):
+        raw = (data.get("emojis") or data.get("contact_name") or "").strip()
+    elif isinstance(data, str):
+        raw = data.strip()
+    emoji = _emojis_only(raw)
+    return f"{base}{emoji}" if emoji else base
 
 
 def _one_photo_messages(messages: list) -> list:

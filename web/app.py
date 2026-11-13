@@ -23,7 +23,7 @@ import sys
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import jobs, config as cfg
+from pipeline import jobs, config as cfg, streak as streak_mod
 from web.hub import hub
 
 app = FastAPI()
@@ -507,6 +507,12 @@ async def delete_job(job_id: str):
         data.pop(job_id, None)
         status_file.write_text(j.dumps(data, indent=2))
     return {"ok": True}
+
+
+@app.get("/api/streak")
+async def get_streak():
+    """Ran's video-ready streak (visible to Cole and Ran)."""
+    return streak_mod.snapshot()
 
 
 @app.get("/api/jobs")

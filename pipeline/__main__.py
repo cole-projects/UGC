@@ -116,9 +116,27 @@ def new(
                     **jobs.load_job_meta(job_id),
                     "script": chosen,
                     "script_grounded_image": fp,
+                    "contact_from_script": False,
                 })
             except Exception as e:
                 print(f"Could not rewrite from image ({e}). Using the draft script.")
+
+    if chosen.get("messages") and not (chosen.get("contact_name") or "").strip():
+        print("\nNaming the contact from this script...")
+        try:
+            chosen["contact_name"] = draft.generate_contact_name(
+                chosen,
+                {"format": format, "person": person, "idea": idea},
+            )
+            jobs.save_job_meta(job_id, {
+                **jobs.load_job_meta(job_id),
+                "script": chosen,
+                "contact_from_script": True,
+            })
+            print(f"Contact: {chosen['contact_name']}")
+        except Exception as e:
+            print(f"Could not invent a contact name ({e}).")
+            raise
 
     # Stage 3: Chat simulator recording
     if not jobs.is_done(job_id, "chat"):
@@ -126,7 +144,8 @@ def new(
         print("\nRecording chat simulator...")
         chat_video, timings = asyncio.run(simulator.record_chat(
             job_d,
-            chosen["contact_name"],
+            chosen.get("contact_name") or "Contact",
+
             simulator.one_photo_messages(chosen["messages"]),
             simulator.chat_image_paths(src, ai_images, chosen["messages"]),
             speed=defaults["chat"]["playback_speed"],

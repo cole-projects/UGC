@@ -371,14 +371,12 @@ def rebuild_waiting_event(job_id: str, meta: dict | None = None) -> dict | None:
     if status.get("chat") == "done":
         return {"type": "stage_update", "stage": "assembly", "status": "running", "data": {}}
     if status.get("ninjachat") == "done":
-        person = (brief.get("person") or "").strip()
-        contact = script.get("contact_name") or (person.capitalize() if person else "Contact")
         return {
             "type": "stage_update",
             "stage": "script_review",
             "status": "waiting",
             "data": {
-                "contact_name": contact,
+                "contact_name": script.get("contact_name") or "",
                 "messages": script.get("messages") or [],
                 "ai_image_count": len(uploaded_slots(job_id)),
             },
@@ -534,14 +532,12 @@ def checkpoint_progress(job_id: str, data: dict | None = None) -> dict | None:
         save_job_meta(job_id, meta)
         mark(job_id, "ninjachat", "done")
         script = meta.get("script") or {}
-        brief = meta.get("brief") or {}
-        person = (brief.get("person") or "").strip()
         event = {
             "type": "stage_update",
             "stage": "script_review",
             "status": "waiting",
             "data": {
-                "contact_name": script.get("contact_name") or (person.capitalize() if person else "Contact"),
+                "contact_name": script.get("contact_name") or "",
                 "messages": script.get("messages") or [],
                 "ai_image_count": len(uploaded_slots(job_id)),
             },

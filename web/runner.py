@@ -126,6 +126,7 @@ class JobRunner:
                     chosen = existing[int(response["choice"])]
                     chosen = draft._force_one_photo(chosen)
                     chosen["messages"] = []
+                    chosen.pop("contact_name", None)
                 else:
                     self.emit("stage_update", "scripts", "running")
                     scripts = draft.draft_scripts(brief["format"], brief["person"], brief["idea"])
@@ -135,7 +136,12 @@ class JobRunner:
                     chosen = scripts[int(response["choice"])]
                     chosen = draft._force_one_photo(chosen)
                     chosen["messages"] = []
-                jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "script": chosen})
+                    chosen.pop("contact_name", None)
+                jobs.save_job_meta(job_id, {
+                    **jobs.load_job_meta(job_id),
+                    "script": chosen,
+                    "contact_from_script": False,
+                })
                 jobs.mark(job_id, "scripts", "done")
             else:
                 chosen = draft._force_one_photo(chosen)
@@ -155,8 +161,15 @@ class JobRunner:
             chosen = scripts[int(response["choice"])]
             chosen = draft._force_one_photo(chosen)
             chosen["messages"] = []
+            chosen.pop("contact_name", None)
 
-            jobs.save_job_meta(job_id, {**jobs.load_job_meta(job_id), "brief": brief, "scripts": scripts, "script": chosen})
+            jobs.save_job_meta(job_id, {
+                **jobs.load_job_meta(job_id),
+                "brief": brief,
+                "scripts": scripts,
+                "script": chosen,
+                "contact_from_script": False,
+            })
             jobs.mark(job_id, "scripts", "done")
             self.emit("stage_update", "scripts", "done", {"chosen": chosen})
 
@@ -206,9 +219,7 @@ class JobRunner:
             self.emit("stage_update", "ninjachat", "done", {"count": len(ai_images)})
 
         # ── Script review ────────────────────────────────────────────────
-        # Default contact = person from brief, capitalized. User edits in Review Script.
-        person = brief.get("person", "").strip()
-        contact = person.capitalize() if person else chosen.get("contact_name", "Contact")
+        # Chat first, then contact name+emoji from that chat. User can still edit.
         messages = chosen.get("messages") or []
         ai_image_count = len(ai_images)
 
@@ -223,8 +234,11 @@ class JobRunner:
             needs_script = bool(prank_img and fp) and (
                 fp != meta_now.get("script_grounded_image") or not (saved.get("messages") or [])
             )
+            script_just_written = False
             if needs_script:
-                self.emit("stage_update", "script_review", "running")
+                self.emit("stage_update", "script_review", "running", {
+                    "message": "Writing the full script from your NinjaChat photo..."
+                })
                 try:
                     saved = draft.rewrite_script_from_image(
                         saved,
@@ -237,7 +251,9 @@ class JobRunner:
                         **jobs.load_job_meta(job_id),
                         "script": chosen,
                         "script_grounded_image": fp,
+                        "contact_from_script": False,
                     })
+                    script_just_written = True
                 except Exception as e:
                     saved = jobs.load_job_meta(job_id).get("script") or chosen
                     if not (saved.get("messages") or []):
@@ -245,7 +261,27 @@ class JobRunner:
                             "message": f"Could not write the script from the photo: {e}"
                         })
                         return
-            contact = saved.get("contact_name") or contact
+            needs_contact = bool(saved.get("messages")) and (
+                script_just_written or not (saved.get("contact_name") or "").strip()
+            )
+            if needs_contact:
+                self.emit("stage_update", "script_review", "running", {
+                    "message": "Naming the contact from this script..."
+                })
+                try:
+                    saved["contact_name"] = draft.generate_contact_name(saved, brief)
+                    chosen = saved
+                    jobs.save_job_meta(job_id, {
+                        **jobs.load_job_meta(job_id),
+                        "script": chosen,
+                        "contact_from_script": True,
+                    })
+                except Exception as e:
+                    self.emit("error", "pipeline", "error", {
+                        "message": f"Could not invent a contact name from the script: {e}"
+                    })
+                    return
+            contact = (saved.get("contact_name") or "").strip() or "Contact"
             messages = simulator.one_photo_messages(saved.get("messages") or messages)
             self.emit("stage_update", "script_review", "waiting", {
                 "contact_name": contact,
@@ -319,8 +355,14 @@ class JobRunner:
 
         captions_path = job_d / "post" / "captions.md"
         captions = captions_path.read_text() if captions_path.exists() else ""
+        from pipeline import streak as streak_mod
+        meta_final = jobs.load_job_meta(job_id)
+        created_by = jobs.creator_name(job_id, (meta_final.get("brief") or brief or {}))
+        streak_info = streak_mod.credit_ran_video(job_id, created_by)
         self.emit("stage_update", "complete", "done", {
             "video_path": str(final),
             "captions": captions,
             "job_id": job_id,
+            "created_by": created_by,
+            "streak": streak_info,
         })
