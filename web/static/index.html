@@ -1162,6 +1162,20 @@ async function goBack() {
   if (data.home) { goHome(); return; }
 }
 
+async function redoScript() {
+  if (!jobId) return;
+  renderRunning('✏️', 'Opening the script so you can edit and re-record...', 'script_review');
+  const res = await fetch(`/api/jobs/${jobId}/back`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: 'complete' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.home) {
+    renderError(data.message || 'Could not reopen the script. Try again.');
+  }
+}
+
 function renderRunning(icon, message, stage) {
   document.getElementById('main').innerHTML = `
     ${homeBar()}
@@ -1785,6 +1799,7 @@ function renderComplete(data, opts = {}) {
       <a href="/api/jobs/${jobId}/video" download="ninjachat_video.mp4">
         <button class="btn btn-primary">⬇️ Download final.mp4</button>
       </a>
+      <button class="btn btn-secondary mt-16" onclick="redoScript()">✏️ Edit script &amp; re-record</button>
     </div>
 
     <div class="card">

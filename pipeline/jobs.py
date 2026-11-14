@@ -144,11 +144,41 @@ DOWNSTREAM = {
 }
 
 
+def clear_chat_outputs(job_id: str):
+    """Delete recorded chat / final video so those stages actually re-run."""
+    job_d = job_dir(job_id)
+    for path in (
+        job_d / "chat.mp4",
+        job_d / "post" / "final.mp4",
+        job_d / "post" / "captions.md",
+    ):
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:
+            pass
+    meta = load_job_meta(job_id)
+    if "sfx_timings" in meta:
+        meta.pop("sfx_timings", None)
+        save_job_meta(job_id, meta)
+    # Drop a stale complete/chat last_event so reopen lands on script review.
+    data = load_collab(job_id)
+    last = data.get("last_event") or {}
+    if last.get("stage") in ("complete", "post", "assembly", "chat", "script_review"):
+        data["last_event"] = None
+        data["current_ui_step"] = "script_review"
+        save_collab(job_id, data)
+
+
 def reset_from(job_id: str, stage: str):
     """Reopen a stage and clear every step after it."""
     mark(job_id, stage, "pending")
-    for later in DOWNSTREAM.get(stage, []):
-        mark(job_id, later, "pending")
+    later = DOWNSTREAM.get(stage, [])
+    for s in later:
+        mark(job_id, s, "pending")
+    # File existence alone skips chat/assemble — wipe outputs when those reopen.
+    if stage == "chat" or "chat" in later:
+        clear_chat_outputs(job_id)
     if stage == "source_photo":
         meta = load_job_meta(job_id)
         meta["reopen_stage"] = "source_photo"
