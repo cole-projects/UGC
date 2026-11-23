@@ -247,13 +247,34 @@ Each option must follow this schema:
 
 Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
 
-    message = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
-    )
-
-    ideas = _parse_model_json(message.content[0].text)
+    ideas = None
+    last_err = None
+    for attempt in (1, 2):
+        message = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=2048,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        raw = "".join(getattr(b, "text", "") for b in message.content)
+        try:
+            ideas = _parse_model_json(raw)
+            if isinstance(ideas, dict):
+                ideas = ideas.get("ideas") or ideas.get("options") or [ideas]
+            if not isinstance(ideas, list) or not ideas or not all(isinstance(i, dict) for i in ideas):
+                raise ValueError("expected a list of ideas")
+            break
+        except ValueError as e:  # json.JSONDecodeError is a ValueError
+            last_err = e
+            print(
+                f"draft_scripts attempt {attempt}: unreadable reply ({e}; stop={message.stop_reason}): {raw[:300]!r}",
+                flush=True,
+            )
+            ideas = None
+    if ideas is None:
+        raise RuntimeError(
+            "Claude's ideas came back in a form the app couldn't read, twice. "
+            "Try again, or reword the idea a little."
+        ) from last_err
     out = []
     for s in ideas:
         s.pop("contact_name", None)
@@ -265,12 +286,27 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
 
 
 def _parse_model_json(raw: str):
+    """JSON from a model reply, tolerating code fences and a sentence before or after it."""
     text = (raw or "").strip()
-    if text.startswith("```"):
-        text = text.split("```")[1]
-        if text.startswith("json"):
-            text = text[4:]
-    return json.loads(text.strip())
+    if "```" in text:
+        parts = text.split("```")
+        if len(parts) >= 3:
+            text = parts[1]
+            if text.lstrip().lower().startswith("json"):
+                text = text.lstrip()[4:]
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    starts = [i for i in (text.find("["), text.find("{")) if i != -1]
+    if not starts:
+        raise ValueError("no JSON in the reply")
+    start = min(starts)
+    end = text.rfind("]" if text[start] == "[" else "}")
+    if end <= start:
+        raise ValueError("reply JSON is cut off")
+    return json.loads(text[start : end + 1])
 
 
 def image_fingerprint(path: Path | None) -> str:

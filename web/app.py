@@ -60,6 +60,16 @@ def _json_with_identity(payload: dict, who: str) -> JSONResponse:
     return resp
 
 
+def _error_event(err: dict) -> dict:
+    """The saved failure as the event the dashboard shows (with a Try again button)."""
+    return {
+        "type": "error",
+        "stage": err.get("stage") or "pipeline",
+        "status": "error",
+        "data": {"message": err.get("message") or "Something went wrong.", "retryable": True},
+    }
+
+
 def _job_snapshot(job_id: str) -> dict:
     job_d = jobs.job_dir(job_id)
     meta = jobs.load_job_meta(job_id)
@@ -71,6 +81,8 @@ def _job_snapshot(job_id: str) -> dict:
     ai_slots = jobs.uploaded_slots(job_id)
     last_event = jobs.waiting_event(job_id, meta=meta, collab=collab)
     live = _get_runner(job_id)
+    if meta.get("last_error") and not live:
+        last_event = _error_event(meta["last_error"])
     if live and live.current_event:
         live_event = jobs.normalize_event(live.current_event) or live.current_event
         if live_event.get("status") == "running":
@@ -147,14 +159,18 @@ async def create_job(request: Request):
     runner = JobRunner(job_id)
     _runners[job_id] = runner
 
-    loop = asyncio.get_event_loop()
-    hub.loop = loop
-    runner.start(loop, {
+    brief = {
         "format": data.get("format", "home_project"),
         "person": data["person"],
         "idea": data["idea"],
         "created_by": created_by,
-    })
+    }
+    # Save the idea before Claude runs, so a failed or slow first step never loses it.
+    jobs.save_job_meta(job_id, {"brief": brief})
+
+    loop = asyncio.get_event_loop()
+    hub.loop = loop
+    runner.start(loop, brief)
 
     return _json_with_identity({"job_id": job_id}, created_by)
 
@@ -480,8 +496,12 @@ async def go_back(job_id: str, request: Request):
 
 
 @app.post("/api/jobs/{job_id}/resume")
-async def resume_job(job_id: str):
-    """Re-create a runner for an in-progress job and resume from last done stage."""
+async def resume_job(job_id: str, request: Request):
+    """Re-create a runner for an in-progress job and resume from last done stage.
+
+    After a failure the job waits for an explicit Try again ({"retry": true}) instead of
+    re-running on every page reconnect, so a broken step can't loop and re-bill Claude.
+    """
     job_d = jobs.job_dir(job_id)
     if not job_d.exists():
         raise HTTPException(404, "Job not found")
@@ -494,6 +514,19 @@ async def resume_job(job_id: str):
 
     meta = jobs.load_job_meta(job_id)
     brief = meta.get("brief", {})
+    if not brief.get("idea"):
+        raise HTTPException(410, "This video's idea was never saved. Start a new video.")
+
+    if meta.get("last_error"):
+        try:
+            retry = bool((await request.json()).get("retry"))
+        except Exception:
+            retry = False
+        if not retry:
+            hub.broadcast(job_id, _error_event(meta["last_error"]))
+            return {"ok": False, "job_id": job_id, "error": meta["last_error"].get("message")}
+        meta.pop("last_error", None)
+        jobs.save_job_meta(job_id, meta)
 
     from web.runner import JobRunner
     runner = JobRunner(job_id)

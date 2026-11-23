@@ -857,8 +857,17 @@ function connectLive(id) {
     src.close();
     eventSource = null;
     const wait = Math.min(10000, 400 * Math.pow(2, liveRetry++));
-    liveReconnectTimer = setTimeout(() => {
+    liveReconnectTimer = setTimeout(async () => {
       if (jobId !== id) return;
+      // A job the server has never saved can't come back: stop instead of retrying forever.
+      if (liveRetry >= 3) {
+        const st = await fetch(`/api/jobs/${id}/state`).then(r => r.status).catch(() => 0);
+        if (jobId !== id) return;
+        if (st === 404) {
+          renderError("This video wasn't saved, so it can't be reopened. Start a new video with the same idea.", false);
+          return;
+        }
+      }
       connectLive(id);
       fetch(`/api/jobs/${id}/resume`, { method: 'POST' }).catch(() => {});
     }, wait);
@@ -1047,7 +1056,7 @@ function handleEvent(event, force) {
   }
 
   if (type === 'error') {
-    renderError(data.message);
+    renderError(data.message, Boolean(data.retryable));
     return;
   }
 
@@ -1810,14 +1819,45 @@ function renderComplete(data, opts = {}) {
   `;
 }
 
-function renderError(message) {
+function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderError(message, retryable = false) {
+  const retry = retryable && jobId
+    ? `<button class="btn btn-primary mt-16" onclick="retryJob()">Try again</button>`
+    : '';
   document.getElementById('main').innerHTML = `
     <div class="card" style="border-color: #7f1d1d;">
       <h2 style="color: #f87171;">Something went wrong</h2>
-      <div class="description-box" style="margin-top: 12px; color: #f87171;">${message}</div>
-      <button class="btn btn-secondary mt-16" onclick="goHome()">← All videos</button>
+      <div class="description-box" style="margin-top: 12px; color: #f87171;">${escapeHtml(message || 'Something went wrong.')}</div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        ${retry}
+        <button class="btn btn-secondary mt-16" onclick="goHome()">← All videos</button>
+      </div>
+      ${retryable ? '<p class="mt-16" style="color: #9ca3af; font-size: 13px;">Your idea is saved, so Try again picks up from this step.</p>' : ''}
     </div>
   `;
+}
+
+async function retryJob() {
+  const id = jobId;
+  if (!id) return;
+  renderRunning('🔁', 'Trying again...', 'resume');
+  if (!eventSource) connectLive(id);
+  try {
+    const res = await fetch(`/api/jobs/${id}/resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ retry: true }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      renderError(body.detail || 'Could not restart this video.', false);
+    }
+  } catch (err) {
+    renderError('Could not reach the server. Check your connection and try again.', true);
+  }
 }
 
 function copyText(btn, text) {

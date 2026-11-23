@@ -6,6 +6,7 @@ response queue (browser -> pipeline).
 import asyncio
 import json
 import threading
+import time
 import traceback
 from pathlib import Path
 from queue import Queue, Empty
@@ -99,7 +100,23 @@ class JobRunner:
         except BackRequested:
             pass
         except Exception as e:
-            self.emit("error", "pipeline", "error", {"message": str(e), "trace": traceback.format_exc()})
+            trace = traceback.format_exc()
+            stage = (self.current_event or {}).get("stage") or "pipeline"
+            message = str(e) or e.__class__.__name__
+            print(f"[job {self.job_id}] FAILED at {stage}: {message}\n{trace}", flush=True)
+            try:
+                from pipeline import jobs
+                meta = jobs.load_job_meta(self.job_id)
+                if meta.get("brief"):
+                    meta["last_error"] = {
+                        "message": message,
+                        "stage": stage,
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    }
+                    jobs.save_job_meta(self.job_id, meta)
+            except Exception as save_err:
+                print(f"[job {self.job_id}] could not save the error: {save_err}", flush=True)
+            self.emit("error", stage, "error", {"message": message, "retryable": True, "trace": trace})
         finally:
             self.done()
 
