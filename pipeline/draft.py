@@ -8,12 +8,13 @@ EXAMPLES_DIR = ROOT / "config" / "examples"
 
 CONTENT_RULES = """
 CONTENT RULES (enforce these strictly):
-- No fake emergencies: no intruders, injuries, hospitals, fires, floods, accidents with people hurt.
-- Police and SWAT pranks ARE allowed (e.g. a SWAT team or police outside the house). Keep them clearly a prank: nobody is hurt, arrested on camera, or shot at, and no weapon is aimed at a person.
+- Fake-emergency pranks ARE allowed: police or SWAT outside, intruders, injuries, hospital visits, fires, floods, car accidents.
+  Keep them clearly a prank that ends with the NinjaChat reveal: nothing graphic (no gore, blood or visible wounds),
+  no weapon aimed at a person, and no real threats.
 - No real celebrities or real named public figures.
 - Never mention any AI image app other than NinjaChat.
 - Keep it light and playful. No slurs, sexual content, or bullying.
-- Family-friendly. No real threats, no crying over injuries, nothing that reads as abuse.
+- Family-friendly. No real threats, nothing graphic, nothing that reads as abuse.
 """
 
 SCRIPT_SCHEMA = """
@@ -585,10 +586,6 @@ def check_content_rules(script: dict) -> list[str]:
     all_text += " " + (script.get("premise") or "")
 
     banned_phrases = [
-        ("hospital", "no fake emergencies"),
-        ("fire truck", "no fake emergencies"),
-        ("ambulance", "no fake emergencies"),
-        ("injured", "no fake emergencies"),
         ("midjourney", "only NinjaChat for AI images"),
         ("dall-e", "only NinjaChat for AI images"),
         ("stable diffusion", "only NinjaChat for AI images"),

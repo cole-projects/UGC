@@ -104,10 +104,12 @@ class DeclinedIdeaTest(unittest.TestCase):
         self.assertIn("Reword the idea", msg)
         self.assertEqual(client.messages.create.call_count, 2)
 
-    def test_police_is_allowed(self):
+    def test_fake_emergencies_are_allowed(self):
         from pipeline import draft
-        self.assertNotIn("hospitals, police", draft.CONTENT_RULES)
-        self.assertEqual(draft.check_content_rules({"hook": "SWAT police outside", "image_prompts": []}), [])
+        self.assertNotIn("No fake emergencies", draft.CONTENT_RULES)
+        script = {"hook": "SWAT police outside, I'm injured at the hospital, fire truck and ambulance here",
+                  "image_prompts": []}
+        self.assertEqual(draft.check_content_rules(script), [])
 
 
 class ParseModelJsonTest(unittest.TestCase):
