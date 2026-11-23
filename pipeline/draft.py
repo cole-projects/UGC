@@ -8,7 +8,8 @@ EXAMPLES_DIR = ROOT / "config" / "examples"
 
 CONTENT_RULES = """
 CONTENT RULES (enforce these strictly):
-- No fake emergencies: no intruders, injuries, hospitals, police, fires, floods, accidents with people hurt.
+- No fake emergencies: no intruders, injuries, hospitals, fires, floods, accidents with people hurt.
+- Police and SWAT pranks ARE allowed (e.g. a SWAT team or police outside the house). Keep them clearly a prank: nobody is hurt, arrested on camera, or shot at, and no weapon is aimed at a person.
 - No real celebrities or real named public figures.
 - Never mention any AI image app other than NinjaChat.
 - Keep it light and playful. No slurs, sexual content, or bullying.
@@ -249,6 +250,7 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
 
     ideas = None
     last_err = None
+    raw = ""
     for attempt in (1, 2):
         message = client.messages.create(
             model="claude-sonnet-4-6",
@@ -271,9 +273,16 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
             )
             ideas = None
     if ideas is None:
+        reason = _decline_reason(raw)
+        if reason:
+            # Claude answered in words instead of ideas: it declined this idea.
+            raise RuntimeError(
+                f"Claude wouldn't write this idea: \"{reason}\" "
+                "Reword the idea (or pick a different one) and start a new video."
+            ) from last_err
         raise RuntimeError(
             "Claude's ideas came back in a form the app couldn't read, twice. "
-            "Try again, or reword the idea a little."
+            "Try again, or reword the idea."
         ) from last_err
     out = []
     for s in ideas:
@@ -283,6 +292,19 @@ Return ONLY a JSON array of 3 objects. No markdown, no explanation."""
         s["hashtags"] = s.get("hashtags") or ["#ad", "#ninjachat"]
         out.append(_force_one_photo(s))
     return out
+
+
+def _decline_reason(raw: str) -> str:
+    """Claude's own short reason when it replied in prose (declined) instead of JSON."""
+    text = " ".join((raw or "").split())
+    if not text or text.lstrip().startswith(("[", "{", "```")):
+        return ""
+    import re
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    reason = " ".join(sentences[:2]).strip()
+    if len(reason) > 260:
+        reason = reason[:257].rstrip() + "..."
+    return reason
 
 
 def _parse_model_json(raw: str):
@@ -564,7 +586,6 @@ def check_content_rules(script: dict) -> list[str]:
 
     banned_phrases = [
         ("hospital", "no fake emergencies"),
-        ("police", "no fake emergencies"),
         ("fire truck", "no fake emergencies"),
         ("ambulance", "no fake emergencies"),
         ("injured", "no fake emergencies"),

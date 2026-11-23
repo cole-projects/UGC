@@ -85,6 +85,31 @@ class FailedStartTest(unittest.TestCase):
         self.assertIsNone(self.app_mod._get_runner(job_id))
 
 
+class DeclinedIdeaTest(unittest.TestCase):
+    def test_decline_shows_reason_and_says_reword(self):
+        from pipeline import draft
+
+        reply = mock.Mock()
+        reply.content = [mock.Mock(text="That idea breaks the content rules. I can't build that one out.\n\nTry this instead...")]
+        reply.stop_reason = "end_turn"
+        client = mock.Mock()
+        client.messages.create.return_value = reply
+        os.environ.setdefault("ANTHROPIC_API_KEY", "test-key")
+        with mock.patch("pipeline.draft.anthropic.Anthropic", return_value=client):
+            with self.assertRaises(RuntimeError) as ctx:
+                draft.draft_scripts("home_project", "Mom", "some idea")
+        msg = str(ctx.exception)
+        self.assertIn("wouldn't write this idea", msg)
+        self.assertIn("That idea breaks the content rules.", msg)
+        self.assertIn("Reword the idea", msg)
+        self.assertEqual(client.messages.create.call_count, 2)
+
+    def test_police_is_allowed(self):
+        from pipeline import draft
+        self.assertNotIn("hospitals, police", draft.CONTENT_RULES)
+        self.assertEqual(draft.check_content_rules({"hook": "SWAT police outside", "image_prompts": []}), [])
+
+
 class ParseModelJsonTest(unittest.TestCase):
     def test_tolerates_fences_and_chatter(self):
         from pipeline.draft import _parse_model_json
